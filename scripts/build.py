@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""Cross-platform build & install helper for CyOrbe."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import platform
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def find_vs_vcvars64() -> Path | None:
+    if platform.system() != "Windows":
+        return None
+    vswhere = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / (
+        r"Microsoft Visual Studio\Installer\vswhere.exe"
+    )
+    if vswhere.exists():
+        out = subprocess.check_output(
+            [str(vswhere), "-latest", "-products", "*", "-property", "installationPath"],
+            text=True,
+        ).strip()
+        if out:
+            candidate = Path(out) / r"VC\Auxiliary\Build\vcvars64.bat"
+            if candidate.exists():
+                return candidate
+    return None
+
+
+def run_cmd(cmd: list[str], cwd: Path = ROOT) -> None:
+    if platform.system() == "Windows" and shutil.which("cmake") is None:
+        vcvars = find_vs_vcvars64()
+        if vcvars is None:
+            raise RuntimeError("cmake not found in PATH and Visual Studio vcvars64.bat not located.")
+        cmdline = subprocess.list2cmdline(cmd)
+        full = f'call "{vcvars}" >nul && {cmdline}'
+        print(f"[CyOrbe] > {cmdline}")
+        subprocess.run(full, cwd=cwd, shell=True, check=True)
+    else:
+        print(f"[CyOrbe] > {' '.join(cmd)}")
+        subprocess.run(cmd, cwd=cwd, check=True)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Configure, build, and optionally install CyOrbe.")
+    parser.add_argument(
+        "--preset",
+        choices=["debug", "release", "asan"],
+        default="release",
+        help="CMake preset to build (default: release)",
+    )
+    parser.add_argument("--install", action="store_true", help="Run cmake --install after building")
+    parser.add_argument("--install-prefix", type=str, default=None, help="Custom install prefix")
+    parser.add_argument("--cykive-prefix", type=str, default=None, help="Path to CyKive install prefix")
+    args = parser.parse_args()
+
+    cfg_cmd = ["cmake", "--preset", args.preset]
+    if args.cykive_prefix:
+        cfg_cmd.extend([f"-DCMAKE_PREFIX_PATH={Path(args.cykive_prefix).resolve()}", "-DCYORBE_ENABLE_CYKIVE=ON"])
+    run_cmd(cfg_cmd)
+    run_cmd(["cmake", "--build", "--preset", args.preset])
+
+    if args.install:
+        build_dir = ROOT / "build" / args.preset
+        install_cmd = ["cmake", "--install", str(build_dir)]
+        if args.install_prefix:
+            install_cmd.extend(["--prefix", args.install_prefix])
+        run_cmd(install_cmd)
+
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

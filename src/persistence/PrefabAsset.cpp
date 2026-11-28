@@ -1,0 +1,291 @@
+#include "cyorbe/persistence/PrefabAsset.h"
+
+#include <algorithm>
+#include <unordered_set>
+
+namespace cyorbe {
+
+namespace {
+
+struct ComponentOverrideEntry {
+    std::string typeName;
+    bool removed{false};
+    bool isFullComponent{false};
+    std::vector<uint8_t> payload; // DeltaCodec bytes (or BinaryWriter bytes if isFullComponent)
+};
+
+struct PrefabOverridePatchDoc {
+    uint32_t formatVersion{1};
+    std::vector<ComponentOverrideEntry> overrides;
+    std::vector<std::string> addedTags;
+    std::vector<std::string> removedTags;
+};
+
+void collectSubtree(const World& world, EntityId root, std::unordered_set<uint32_t>& outIndices) {
+    if (!world.isAlive(root)) {
+        return;
+    }
+    if (!outIndices.insert(root.index()).second) {
+        return;
+    }
+    for (EntityId child : world.childrenOf(root)) {
+        collectSubtree(world, child, outIndices);
+    }
+}
+
+} // namespace
+
+} // namespace cyorbe
+
+namespace cykive {
+
+template <>
+struct TypeSchema<cyorbe::ComponentOverrideEntry> {
+    static constexpr std::string_view kTypeName = "cyorbe.ComponentOverrideEntry";
+    static constexpr SchemaVersion kVersion = 1;
+
+    static void describe(auto& s) {
+        s.template field<1>("typeName", &cyorbe::ComponentOverrideEntry::typeName);
+        s.template field<2>("removed", &cyorbe::ComponentOverrideEntry::removed).defaultValue(false);
+        s.template field<3>("isFullComponent", &cyorbe::ComponentOverrideEntry::isFullComponent)
+            .defaultValue(false);
+        s.template field<4>("payload", &cyorbe::ComponentOverrideEntry::payload);
+    }
+};
+
+template <>
+struct TypeSchema<cyorbe::PrefabOverridePatchDoc> {
+    static constexpr std::string_view kTypeName = "cyorbe.PrefabOverridePatchDoc";
+    static constexpr SchemaVersion kVersion = 1;
+
+    static void describe(auto& s) {
+        s.template field<1>("formatVersion", &cyorbe::PrefabOverridePatchDoc::formatVersion)
+            .defaultValue(uint32_t{1});
+        s.template field<2>("overrides", &cyorbe::PrefabOverridePatchDoc::overrides);
+        s.template field<3>("addedTags", &cyorbe::PrefabOverridePatchDoc::addedTags);
+        s.template field<4>("removedTags", &cyorbe::PrefabOverridePatchDoc::removedTags);
+    }
+};
+
+} // namespace cykive
+
+namespace cyorbe {
+
+Expected<std::vector<uint8_t>> PrefabAsset::savePrefabBinary(
+    const World& world,
+    EntityId prefab,
+    const PersistenceRegistry& registry,
+    const WorldSaveOptions& opts) {
+    if (!world.isAlive(prefab)) {
+        return Status::error(StatusCode::StaleEntity, "Prefab entity is not alive");
+    }
+
+    std::unordered_set<uint32_t> subtreeIndices;
+    collectSubtree(world, prefab, subtreeIndices);
+
+    WorldSaveOptions saveOpts = opts;
+    saveOpts.entityFilter = [&subtreeIndices](EntityId e) {
+        return subtreeIndices.find(e.index()) != subtreeIndices.end();
+    };
+
+    WorldSerializer serializer(registry);
+    return serializer.saveBinary(world, saveOpts);
+}
+
+Expected<EntityId> PrefabAsset::loadPrefabBinary(
+    std::span<const uint8_t> bytes,
+    World& world,
+    const PersistenceRegistry& registry,
+    const WorldLoadOptions& opts) {
+    WorldLoadOptions loadOpts = opts;
+    loadOpts.clearWorldBeforeLoad = false;
+
+    EntityRemapContext remap;
+    WorldSerializer serializer(registry);
+    Status st = serializer.loadBinary(bytes, world, loadOpts, &remap);
+    if (!st) {
+        return st;
+    }
+
+    // Root prefab is the loaded entity with PersistentId == 1 (first in document order) or IsPrefab without parent
+    EntityId root = remap.findEntity(1ULL);
+    if (root.isValid() && world.isAlive(root)) {
+        return root;
+    }
+    return Status::error(StatusCode::NotFound, "Loaded Prefab asset contained no root entity");
+}
+
+Expected<std::vector<uint8_t>> PrefabAsset::saveInstanceOverrides(
+    const World& world,
+    EntityId instance,
+    const PersistenceRegistry& registry) {
+    if (!world.isAlive(instance)) {
+        return Status::error(StatusCode::StaleEntity, "Instance entity is not alive");
+    }
+    const EntityId prefab = world.prefabOf(instance);
+    if (!prefab.isValid() || !world.isAlive(prefab)) {
+        return Status::error(StatusCode::InvalidState, "Entity is not an active Prefab instance");
+    }
+
+    PrefabOverridePatchDoc doc{};
+    const ComponentId prefabTagId = world.registry().idOf<PrefabTag>();
+    cykive::DeltaOptions dOpts{};
+    dOpts.deterministic = true;
+    cykive::WriteOptions wOpts{};
+    wOpts.deterministic = true;
+    EntityRemapContext dummyRemap;
+
+    for (const ComponentCodec* codec : registry.orderedCodecs()) {
+        const ComponentId cid = codec->componentId;
+        if (cid == prefabTagId) {
+            continue;
+        }
+        const bool onPrefab = world.hasRaw(prefab, cid);
+        const bool onInstance = world.hasRaw(instance, cid);
+        const bool overridden = world.prefabs().isOverridden(instance, cid);
+
+        if (codec->isTag) {
+            if (!onPrefab && onInstance) {
+                doc.addedTags.push_back(codec->typeName);
+            } else if (onPrefab && !onInstance) {
+                doc.removedTags.push_back(codec->typeName);
+            }
+            continue;
+        }
+
+        if (!overridden && onPrefab == onInstance) {
+            continue;
+        }
+
+        if (onPrefab && !onInstance) {
+            ComponentOverrideEntry entry{};
+            entry.typeName = codec->typeName;
+            entry.removed = true;
+            doc.overrides.push_back(std::move(entry));
+        } else if (!onPrefab && onInstance) {
+            auto binRes = codec->encodeBinary(world, instance, wOpts, dummyRemap);
+            if (!binRes) {
+                return binRes.status();
+            }
+            ComponentOverrideEntry entry{};
+            entry.typeName = codec->typeName;
+            entry.isFullComponent = true;
+            entry.payload = std::move(binRes.value());
+            doc.overrides.push_back(std::move(entry));
+        } else if (onPrefab && onInstance && overridden) {
+            const void* basePtr = codec->getConstPtr(world, prefab);
+            const void* curPtr = codec->getConstPtr(world, instance);
+            if (basePtr == nullptr || curPtr == nullptr) {
+                continue;
+            }
+            // Skip if current values match prefab identically
+            if (codec->equals && codec->equals(basePtr, curPtr, dOpts)) {
+                continue;
+            }
+            auto deltaRes = codec->encodeDeltaBytes(basePtr, curPtr, dOpts);
+            if (!deltaRes) {
+                return deltaRes.status();
+            }
+            ComponentOverrideEntry entry{};
+            entry.typeName = codec->typeName;
+            entry.isFullComponent = false;
+            entry.payload = std::move(deltaRes.value());
+            doc.overrides.push_back(std::move(entry));
+        }
+    }
+
+    auto outBytes = cykive::BinaryWriter::writeDocument(doc, wOpts);
+    if (!outBytes) {
+        return Status::error(StatusCode::InternalError, outBytes.status().toString());
+    }
+    return std::move(outBytes.value());
+}
+
+Status PrefabAsset::applyInstanceOverrides(
+    World& world,
+    EntityId instance,
+    std::span<const uint8_t> overridePatchBytes,
+    const PersistenceRegistry& registry) {
+    if (!world.isAlive(instance)) {
+        return Status::error(StatusCode::StaleEntity, "Target instance is not alive");
+    }
+
+    cykive::ReadOptions rOpts{};
+    rOpts.migrations = &registry.migrations();
+    auto docRes = cykive::BinaryReader::readDocument<PrefabOverridePatchDoc>(overridePatchBytes, rOpts);
+    if (!docRes) {
+        return Status::error(StatusCode::InvalidState, docRes.status().toString());
+    }
+    const auto& doc = docRes.value();
+
+    cykive::DeltaOptions dOpts{};
+    dOpts.deterministic = true;
+
+    for (const auto& tagName : doc.addedTags) {
+        if (const ComponentCodec* codec = registry.findByName(tagName)) {
+            if (codec->setFromPtr) {
+                codec->setFromPtr(world, instance, nullptr);
+            } else {
+                world.addTagRaw(instance, codec->componentId);
+            }
+            world.prefabs().markOverridden(instance, codec->componentId);
+        }
+    }
+
+    for (const auto& tagName : doc.removedTags) {
+        if (const ComponentCodec* codec = registry.findByName(tagName)) {
+            world.removeRaw(instance, codec->componentId);
+            world.prefabs().markOverridden(instance, codec->componentId);
+        }
+    }
+
+    for (const auto& entry : doc.overrides) {
+        const ComponentCodec* codec = registry.findByName(entry.typeName);
+        if (codec == nullptr || codec->isTag) {
+            continue;
+        }
+        if (entry.removed) {
+            world.removeRaw(instance, codec->componentId);
+            world.prefabs().markOverridden(instance, codec->componentId);
+            continue;
+        }
+        if (entry.isFullComponent) {
+            Status st = codec->decodeBinary(world, instance, entry.payload, rOpts);
+            if (!st) {
+                return st;
+            }
+            world.prefabs().markOverridden(instance, codec->componentId);
+        } else {
+            void* targetPtr = codec->getOrAddMutPtr(world, instance);
+            if (targetPtr == nullptr) {
+                return Status::error(StatusCode::InternalError, "Failed to obtain mutable component pointer");
+            }
+            Status st = codec->applyDeltaBytes(targetPtr, entry.payload, dOpts);
+            if (!st) {
+                return st;
+            }
+            world.prefabs().markOverridden(instance, codec->componentId);
+        }
+    }
+
+    return Status::success();
+}
+
+Expected<EntityId> PrefabAsset::instantiateWithOverrides(
+    World& world,
+    EntityId prefab,
+    std::span<const uint8_t> overridePatchBytes,
+    const PersistenceRegistry& registry) {
+    EntityId instance = world.instantiatePrefab(prefab);
+    if (!instance.isValid()) {
+        return Status::error(StatusCode::StaleEntity, "Failed to instantiate Prefab");
+    }
+    Status st = applyInstanceOverrides(world, instance, overridePatchBytes, registry);
+    if (!st) {
+        world.destroyEntity(instance);
+        return st;
+    }
+    return instance;
+}
+
+} // namespace cyorbe

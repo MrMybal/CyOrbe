@@ -1,0 +1,52 @@
+#pragma once
+
+#include "cyorbe/persistence/WorldSerializer.h"
+
+#include <cstdint>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace cyorbe {
+
+/// Persisted Prefab asset and DeltaCodec-compressed instance override patch.
+class PrefabAsset {
+public:
+    /// Serializes a Prefab entity (and its ChildOf sub-hierarchy) into a .cykive binary asset.
+    [[nodiscard]] static Expected<std::vector<uint8_t>> savePrefabBinary(
+        const World& world,
+        EntityId prefab,
+        const PersistenceRegistry& registry,
+        const WorldSaveOptions& opts = {});
+
+    /// Loads a .cykive Prefab asset into `world` and returns the root Prefab EntityId.
+    [[nodiscard]] static Expected<EntityId> loadPrefabBinary(
+        std::span<const uint8_t> bytes,
+        World& world,
+        const PersistenceRegistry& registry,
+        const WorldLoadOptions& opts = {});
+
+    /// Encodes ONLY the fields/components overridden on `instance` relative to its source Prefab
+    /// using CyKive::DeltaCodec (minimal byte footprint).
+    [[nodiscard]] static Expected<std::vector<uint8_t>> saveInstanceOverrides(
+        const World& world,
+        EntityId instance,
+        const PersistenceRegistry& registry);
+
+    /// Instantiates `prefab` and reapplies saved DeltaCodec field overrides.
+    /// Non-overridden fields automatically inherit any newer Prefab changes!
+    [[nodiscard]] static Expected<EntityId> instantiateWithOverrides(
+        World& world,
+        EntityId prefab,
+        std::span<const uint8_t> overridePatchBytes,
+        const PersistenceRegistry& registry);
+
+    /// Reapplies saved DeltaCodec field overrides onto an already-instantiated entity.
+    [[nodiscard]] static Status applyInstanceOverrides(
+        World& world,
+        EntityId instance,
+        std::span<const uint8_t> overridePatchBytes,
+        const PersistenceRegistry& registry);
+};
+
+} // namespace cyorbe

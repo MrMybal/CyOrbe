@@ -1,0 +1,328 @@
+#include "cyorbe/persistence/SectorStreamer.h"
+
+#include <algorithm>
+#include <chrono>
+#include <fstream>
+#include <unordered_set>
+
+namespace cyorbe {
+
+// =============================================================================
+// DiskSectorStorage
+// =============================================================================
+
+DiskSectorStorage::DiskSectorStorage(std::filesystem::path rootDir) : rootDir_(std::move(rootDir)) {}
+
+std::filesystem::path DiskSectorStorage::sectorFilePath(SectorCoord coord) const {
+    const std::string name = "sector_" + std::to_string(coord.x) + "_" + std::to_string(coord.y) +
+                             "_" + std::to_string(coord.z) + ".cykive";
+    return rootDir_ / name;
+}
+
+Status DiskSectorStorage::writeSector(SectorCoord coord, std::span<const uint8_t> data) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::error_code ec;
+    std::filesystem::create_directories(rootDir_, ec);
+    if (ec) {
+        return Status::error(StatusCode::InternalError, "Failed to create sector directory: " + ec.message());
+    }
+    const auto path = sectorFilePath(coord);
+    std::ofstream ofs(path, std::ios::binary | std::ios::trunc);
+    if (!ofs.is_open()) {
+        return Status::error(StatusCode::InternalError, "Failed to open sector file for writing");
+    }
+    if (!data.empty()) {
+        ofs.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
+    }
+    if (!ofs.good()) {
+        return Status::error(StatusCode::InternalError, "I/O error writing sector file");
+    }
+    return Status::success();
+}
+
+Expected<std::vector<uint8_t>> DiskSectorStorage::readSector(SectorCoord coord) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto path = sectorFilePath(coord);
+    std::ifstream ifs(path, std::ios::binary | std::ios::ate);
+    if (!ifs.is_open()) {
+        return Status::error(StatusCode::NotFound, "Sector file not found");
+    }
+    const auto fileSize = ifs.tellg();
+    if (fileSize < 0) {
+        return Status::error(StatusCode::InternalError, "Failed to determine sector file size");
+    }
+    std::vector<uint8_t> bytes(static_cast<size_t>(fileSize));
+    ifs.seekg(0, std::ios::beg);
+    if (!bytes.empty()) {
+        ifs.read(reinterpret_cast<char*>(bytes.data()), fileSize);
+        if (!ifs.good()) {
+            return Status::error(StatusCode::InternalError, "I/O error reading sector file");
+        }
+    }
+    return bytes;
+}
+
+bool DiskSectorStorage::exists(SectorCoord coord) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::error_code ec;
+    return std::filesystem::exists(sectorFilePath(coord), ec);
+}
+
+// =============================================================================
+// MemorySectorStorage
+// =============================================================================
+
+Status MemorySectorStorage::writeSector(SectorCoord coord, std::span<const uint8_t> data) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    blobs_[coord].assign(data.begin(), data.end());
+    return Status::success();
+}
+
+Expected<std::vector<uint8_t>> MemorySectorStorage::readSector(SectorCoord coord) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = blobs_.find(coord);
+    if (it == blobs_.end()) {
+        return Status::error(StatusCode::NotFound, "Sector not found in MemorySectorStorage");
+    }
+    return it->second;
+}
+
+bool MemorySectorStorage::exists(SectorCoord coord) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return blobs_.find(coord) != blobs_.end();
+}
+
+void MemorySectorStorage::clear() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    blobs_.clear();
+}
+
+// =============================================================================
+// SectorStreamer
+// =============================================================================
+
+SectorStreamer::SectorStreamer(const PersistenceRegistry& registry,
+                               ISectorStorageBackend& backend) noexcept
+    : registry_(&registry), backend_(&backend) {}
+
+SectorStreamer::~SectorStreamer() {
+    waitAll();
+}
+
+Status SectorStreamer::saveSector(
+    const World& world,
+    const SectorManager& sectors,
+    SectorCoord coord,
+    EntityRemapContext* globalRemap) {
+    const auto members = sectors.entitiesInSector(world, coord);
+    std::unordered_set<uint32_t> memberSet;
+    memberSet.reserve(members.size());
+    for (EntityId e : members) {
+        memberSet.insert(e.index());
+    }
+
+    WorldSaveOptions opts{};
+    opts.deterministic = true;
+    opts.embedSchema = false; // Fast compact sector chunks
+    opts.entityFilter = [&memberSet](EntityId e) {
+        return memberSet.find(e.index()) != memberSet.end();
+    };
+
+    WorldSerializer serializer(*registry_);
+    auto bytesRes = serializer.saveBinary(world, opts, globalRemap);
+    if (!bytesRes) {
+        return bytesRes.status();
+    }
+    return backend_->writeSector(coord, bytesRes.value());
+}
+
+void SectorStreamer::requestLoadSector(SectorCoord coord) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (inFlight_.find(coord) != inFlight_.end()) {
+        return;
+    }
+
+    const PersistenceRegistry* reg = registry_;
+    ISectorStorageBackend* backend = backend_;
+
+    auto fut = std::async(std::launch::async, [reg, backend, coord]() -> StagedSector {
+        StagedSector staged{};
+        staged.coord = coord;
+        staged.stagingWorld = std::make_unique<World>();
+
+        auto bytesRes = backend->readSector(coord);
+        if (!bytesRes) {
+            staged.status = bytesRes.status();
+            return staged;
+        }
+
+        WorldSerializer serializer(*reg);
+        WorldLoadOptions loadOpts{};
+        loadOpts.clearWorldBeforeLoad = true;
+        staged.status = serializer.loadBinary(
+            bytesRes.value(), *staged.stagingWorld, loadOpts, &staged.stagingRemap);
+        return staged;
+    });
+
+    inFlight_.emplace(coord, std::move(fut));
+}
+
+bool SectorStreamer::isLoadPending(SectorCoord coord) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return inFlight_.find(coord) != inFlight_.end();
+}
+
+bool SectorStreamer::isSectorReady(SectorCoord coord) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = inFlight_.find(coord);
+    if (it == inFlight_.end()) {
+        return false;
+    }
+    return it->second.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+}
+
+void SectorStreamer::waitAll() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (auto& [coord, fut] : inFlight_) {
+        if (fut.valid()) {
+            fut.wait();
+        }
+    }
+}
+
+Expected<uint32_t> SectorStreamer::mergeSingleSector(
+    StagedSector& staged,
+    World& targetWorld,
+    SectorManager& sectors,
+    EntityRemapContext* globalRemap) {
+    if (!staged.status.ok()) {
+        return staged.status;
+    }
+    if (!staged.stagingWorld) {
+        return uint32_t{0};
+    }
+
+    World& src = *staged.stagingWorld;
+    const EntityId liveSectorEntity = sectors.getOrCreateSector(targetWorld, staged.coord);
+    const ComponentId sectorPairId = makePairComponentId(kRelationInSector, liveSectorEntity);
+
+    targetWorld.reserveEntities(targetWorld.entityCount() + src.entityCount());
+
+    // Map staging EntityId::index() -> live EntityId in targetWorld
+    std::unordered_map<uint32_t, EntityId> stagingToLive;
+    const uint32_t srcSlots = src.entitySlotCount();
+    stagingToLive.reserve(src.entityCount());
+
+    std::vector<std::pair<EntityId, EntityId>> mergedPairs;
+    mergedPairs.reserve(src.entityCount());
+
+    // Pass 1: single-shot archetype clone (zero intermediate archetype transitions!)
+    for (uint32_t idx = 0u; idx < srcSlots; ++idx) {
+        const EntityId srcEnt = src.currentEntity(idx);
+        if (!srcEnt.isValid()) {
+            continue;
+        }
+        const EntityId dstEnt = targetWorld.cloneEntityFrom(src, srcEnt, sectorPairId);
+        stagingToLive[srcEnt.index()] = dstEnt;
+        mergedPairs.emplace_back(srcEnt, dstEnt);
+
+        // Register InSector edge in RelationStore (pair tag is already in dstEnt's Archetype!)
+        EntityId dummyReplaced = EntityId::null();
+        targetWorld.relations().add(dstEnt, kRelationInSector, liveSectorEntity, dummyReplaced);
+
+        // Preserve persistentId binding in globalRemap for cross-sector references
+        if (globalRemap != nullptr) {
+            const uint64_t pid = staged.stagingRemap.findPersistentId(srcEnt);
+            if (pid != 0ULL) {
+                globalRemap->bind(dstEnt, pid);
+            }
+        }
+    }
+
+    // Pass 2: transfer intra-sector relations (ChildOf, InstanceOf, custom)
+    for (const auto& [srcEnt, dstEnt] : mergedPairs) {
+        const auto outgoing = src.relations().allOutgoing(srcEnt);
+        for (const Pair& p : outgoing) {
+            if (p.relation == kRelationInSector) {
+                continue;
+            }
+            if (auto it = stagingToLive.find(p.target.index()); it != stagingToLive.end()) {
+                targetWorld.addRelation(dstEnt, p.relation, it->second);
+            }
+        }
+    }
+
+    // Pass 3: resolve cross-sector EntityRef fields via globalRemap if provided
+    if (globalRemap != nullptr) {
+        for (const auto& [srcEnt, dstEnt] : mergedPairs) {
+            const EntityLocation dstLoc = targetWorld.entityLocation(dstEnt);
+            if (!dstLoc.isValid()) {
+                continue;
+            }
+            for (ComponentId cid : dstLoc.archetype->signature().ids) {
+                if (isPairComponentId(cid)) {
+                    continue;
+                }
+                if (const ComponentCodec* codec = registry_->findById(cid);
+                    codec != nullptr && codec->remapAfterLoad) {
+                    codec->remapAfterLoad(targetWorld, dstEnt, *globalRemap);
+                }
+            }
+        }
+    }
+
+    return static_cast<uint32_t>(mergedPairs.size());
+}
+
+Expected<uint32_t> SectorStreamer::mergeReadySectors(
+    World& targetWorld,
+    SectorManager& sectors,
+    EntityRemapContext* globalRemap) {
+    std::vector<SectorCoord> readyCoords;
+    std::vector<StagedSector> readySectors;
+
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        for (const auto& [coord, fut] : inFlight_) {
+            if (fut.valid() && fut.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+                readyCoords.push_back(coord);
+            }
+        }
+        // Canonical sort by SectorCoord for strict determinism!
+        std::sort(readyCoords.begin(), readyCoords.end());
+
+        readySectors.reserve(readyCoords.size());
+        for (const SectorCoord& coord : readyCoords) {
+            auto it = inFlight_.find(coord);
+            readySectors.push_back(it->second.get());
+            inFlight_.erase(it);
+        }
+    }
+
+    uint32_t totalMerged = 0u;
+    for (auto& staged : readySectors) {
+        auto res = mergeSingleSector(staged, targetWorld, sectors, globalRemap);
+        if (!res) {
+            return res.status();
+        }
+        totalMerged += res.value();
+    }
+    return totalMerged;
+}
+
+Expected<uint32_t> SectorStreamer::unloadSector(
+    World& world,
+    SectorManager& sectors,
+    SectorCoord coord,
+    bool saveBeforeUnload,
+    EntityRemapContext* globalRemap) {
+    if (saveBeforeUnload) {
+        Status st = saveSector(world, sectors, coord, globalRemap);
+        if (!st) {
+            return st;
+        }
+    }
+    return sectors.unloadSector(world, coord, true);
+}
+
+} // namespace cyorbe

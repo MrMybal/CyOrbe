@@ -1,0 +1,486 @@
+#pragma once
+
+#include "cyorbe/core/Component.h"
+#include "cyorbe/core/Entity.h"
+#include "cyorbe/core/Hash.h"
+#include "cyorbe/core/Status.h"
+#include "cyorbe/query/Hierarchy.h"
+#include "cyorbe/query/Query.h"
+#include "cyorbe/query/QueryCache.h"
+#include "cyorbe/schedule/Observer.h"
+#include "cyorbe/storage/Archetype.h"
+#include "cyorbe/storage/Chunk.h"
+#include "cyorbe/storage/EntityIndex.h"
+#include "cyorbe/storage/Relations.h"
+#include "cyorbe/world/Prefab.h"
+
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <span>
+#include <string_view>
+#include <type_traits>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+namespace cyorbe {
+
+/// Primary ECS World facade managing entities, 16 KB SoA archetypes, queries, relations,
+/// hierarchy propagation, prefabs, observers, and deterministic hashing.
+class World {
+public:
+    World();
+    ~World();
+
+    World(const World&) = delete;
+    World& operator=(const World&) = delete;
+
+    // -------------------------------------------------------------------------
+    // Entity lifecycle
+    // -------------------------------------------------------------------------
+    [[nodiscard]] EntityId createEntity(EntityFlag flags = EntityFlag::None);
+    /// Fast zero-transition clone of an entity's components & tags from `srcWorld` directly into its target Archetype.
+    [[nodiscard]] EntityId cloneEntityFrom(const World& srcWorld, EntityId srcEntity,
+                                           ComponentId extraTagOrPair = kInvalidComponentId);
+    bool destroyEntity(EntityId entity);
+    [[nodiscard]] bool isAlive(EntityId entity) const noexcept { return entities_.isAlive(entity); }
+    [[nodiscard]] uint32_t entityCount() const noexcept { return entities_.aliveCount(); }
+    [[nodiscard]] uint32_t entitySlotCount() const noexcept { return entities_.slotCount(); }
+    void reserveEntities(uint32_t capacity);
+    void clear();
+
+    [[nodiscard]] EntityFlag getFlags(EntityId entity) const noexcept { return entities_.getFlags(entity); }
+    bool setFlag(EntityId entity, EntityFlag flag) noexcept { return entities_.setFlag(entity, flag); }
+    bool clearFlag(EntityId entity, EntityFlag flag) noexcept { return entities_.clearFlag(entity, flag); }
+    [[nodiscard]] EntityId currentEntity(uint32_t index) const noexcept { return entities_.currentEntity(index); }
+
+    // -------------------------------------------------------------------------
+    // Component registration
+    // -------------------------------------------------------------------------
+    template <typename T>
+    const TypeInfo& registerComponent(std::string_view customName = {}) {
+        return registry_.registerComponent<T>(customName);
+    }
+
+    const TypeInfo& registerDynamicComponent(std::string_view name, uint32_t size, uint32_t alignment) {
+        return registry_.registerDynamic(name, size, alignment);
+    }
+
+    // -------------------------------------------------------------------------
+    // Typed component & tag access
+    // -------------------------------------------------------------------------
+    template <typename T, typename... Args>
+    auto add(EntityId entity, Args&&... args)
+        -> std::conditional_t<std::is_empty_v<std::remove_cvref_t<T>>, void, std::remove_cvref_t<T>&> {
+        using CleanT = std::remove_cvref_t<T>;
+        const TypeInfo& info = registry_.ensureRegistered<CleanT>();
+
+        if constexpr (std::is_empty_v<CleanT>) {
+            addTagRaw(entity, info.id);
+            return;
+        } else {
+            void* slot = prepareAddSlot(entity, info);
+            if (slot == nullptr) {
+                static CleanT dummy{};
+                return dummy;
+            }
+            const bool isNew = !wasAlreadyPresent_;
+            CleanT* ptr = nullptr;
+            if (wasAlreadyPresent_) {
+                ptr = static_cast<CleanT*>(slot);
+                *ptr = CleanT(std::forward<Args>(args)...);
+            } else {
+                ptr = std::construct_at(static_cast<CleanT*>(slot), std::forward<Args>(args)...);
+            }
+            notifyComponentMutation(entity, info.id, ptr, isNew, true);
+            return *ptr;
+        }
+    }
+
+    template <typename T>
+    auto set(EntityId entity, T value) -> std::remove_cvref_t<T>& {
+        using CleanT = std::remove_cvref_t<T>;
+        static_assert(!std::is_empty_v<CleanT>, "Use add<Tag>(entity) for zero-byte tags");
+        return add<CleanT>(entity, std::move(value));
+    }
+
+    template <typename T>
+    bool remove(EntityId entity) {
+        const ComponentId cid = registry_.idOf<T>();
+        return removeRaw(entity, cid);
+    }
+
+    template <typename T>
+    [[nodiscard]] bool has(EntityId entity) const noexcept {
+        return hasRaw(entity, registry_.idOf<T>());
+    }
+
+    template <typename T>
+    [[nodiscard]] const std::remove_cvref_t<T>* get(EntityId entity) const noexcept {
+        using CleanT = std::remove_cvref_t<T>;
+        return static_cast<const CleanT*>(getRaw(entity, registry_.idOf<CleanT>()));
+    }
+
+    template <typename T>
+    [[nodiscard]] std::remove_cvref_t<T>* getMut(EntityId entity) noexcept {
+        using CleanT = std::remove_cvref_t<T>;
+        return static_cast<CleanT*>(getMutRaw(entity, registry_.idOf<CleanT>()));
+    }
+
+    // -------------------------------------------------------------------------
+    // Raw / dynamic component API (used by CommandBuffer, Prefab, C ABI)
+    // -------------------------------------------------------------------------
+    void* addRaw(EntityId entity, ComponentId compId, const void* initialData = nullptr);
+    bool addTagRaw(EntityId entity, ComponentId tagOrPairId);
+    bool removeRaw(EntityId entity, ComponentId compId);
+    [[nodiscard]] bool hasRaw(EntityId entity, ComponentId compId) const noexcept;
+    [[nodiscard]] const void* getRaw(EntityId entity, ComponentId compId) const noexcept;
+    [[nodiscard]] void* getMutRaw(EntityId entity, ComponentId compId) noexcept;
+    /// Internal / parallel-safe mutable pointer fetch (marks modified tick, skips prefab override mutation).
+    [[nodiscard]] void* getMutRawNoOverride(EntityId entity, ComponentId compId) noexcept;
+
+    // -------------------------------------------------------------------------
+    // First-class Relations (ChildOf, InstanceOf, InSector, InLocalGrid, custom)
+    // -------------------------------------------------------------------------
+    void registerRelation(RelationId id, RelationPolicy policy) {
+        relations_.registerRelation(id, std::move(policy));
+    }
+
+    bool addRelation(EntityId source, RelationId rel, EntityId target);
+    bool removeRelation(EntityId source, RelationId rel, EntityId target);
+    [[nodiscard]] bool hasRelation(EntityId source, RelationId rel, EntityId target) const noexcept;
+
+    template <typename RelTag>
+    bool addRelation(EntityId source, EntityId target) {
+        return addRelation(source, RelTag::id, target);
+    }
+
+    template <typename RelTag>
+    bool removeRelation(EntityId source, EntityId target) {
+        return removeRelation(source, RelTag::id, target);
+    }
+
+    template <typename RelTag>
+    [[nodiscard]] bool hasRelation(EntityId source, EntityId target) const noexcept {
+        return hasRelation(source, RelTag::id, target);
+    }
+
+    [[nodiscard]] EntityId parentOf(EntityId child) const noexcept {
+        return relations_.firstTarget(child, kRelationChildOf);
+    }
+    [[nodiscard]] std::span<const EntityId> childrenOf(EntityId parent) const noexcept {
+        return relations_.sources(kRelationChildOf, parent);
+    }
+    [[nodiscard]] EntityId prefabOf(EntityId instance) const noexcept {
+        return relations_.firstTarget(instance, kRelationInstanceOf);
+    }
+    [[nodiscard]] std::span<const EntityId> instancesOf(EntityId prefab) const noexcept {
+        return relations_.sources(kRelationInstanceOf, prefab);
+    }
+    [[nodiscard]] EntityId sectorOf(EntityId entity) const noexcept {
+        return relations_.firstTarget(entity, kRelationInSector);
+    }
+    [[nodiscard]] EntityId localGridOf(EntityId entity) const noexcept {
+        return relations_.firstTarget(entity, kRelationInLocalGrid);
+    }
+
+    [[nodiscard]] RelationStore& relations() noexcept { return relations_; }
+    [[nodiscard]] const RelationStore& relations() const noexcept { return relations_; }
+
+    // -------------------------------------------------------------------------
+    // Hierarchy & LWC Transform Propagation
+    // -------------------------------------------------------------------------
+    [[nodiscard]] Hierarchy& hierarchy() noexcept { return hierarchy_; }
+    [[nodiscard]] const Hierarchy& hierarchy() const noexcept { return hierarchy_; }
+
+    void propagateTransforms(IJobSystem* jobSystem = nullptr) {
+        hierarchy_.propagateTransforms(*this, jobSystem);
+    }
+
+    // -------------------------------------------------------------------------
+    // Prefabs & Overrides
+    // -------------------------------------------------------------------------
+    [[nodiscard]] EntityId createPrefab() { return prefabs_.createPrefab(*this); }
+    [[nodiscard]] EntityId instantiatePrefab(EntityId prefab) { return prefabs_.instantiate(*this, prefab); }
+    void propagatePrefab(EntityId prefab) { prefabs_.propagate(*this, prefab); }
+
+    template <typename T>
+    [[nodiscard]] bool isOverridden(EntityId instance) const noexcept {
+        return prefabs_.isOverridden(instance, registry_.idOf<T>());
+    }
+
+    template <typename T>
+    bool revertOverride(EntityId instance) {
+        return prefabs_.revertOverride(*this, instance, registry_.idOf<T>());
+    }
+
+    [[nodiscard]] PrefabManager& prefabs() noexcept { return prefabs_; }
+    [[nodiscard]] const PrefabManager& prefabs() const noexcept { return prefabs_; }
+
+    // -------------------------------------------------------------------------
+    // Observers (OnAdd<T>, OnRemove<T>, OnSet<T>)
+    // -------------------------------------------------------------------------
+    template <typename T, typename Fn>
+    ObserverHandle onAdd(Fn&& fn) {
+        using CleanT = std::remove_cvref_t<T>;
+        const TypeInfo& info = registry_.ensureRegistered<CleanT>();
+        if constexpr (std::is_empty_v<CleanT>) {
+            return observers_.subscribeRaw(
+                ObserverEvent::OnAdd, info.id,
+                [f = std::forward<Fn>(fn)](World& w, EntityId e, void*) { f(w, e); });
+        } else {
+            return observers_.subscribeRaw(
+                ObserverEvent::OnAdd, info.id,
+                [f = std::forward<Fn>(fn)](World& w, EntityId e, void* ptr) {
+                    f(w, e, *static_cast<CleanT*>(ptr));
+                });
+        }
+    }
+
+    template <typename T, typename Fn>
+    ObserverHandle onRemove(Fn&& fn) {
+        using CleanT = std::remove_cvref_t<T>;
+        const TypeInfo& info = registry_.ensureRegistered<CleanT>();
+        if constexpr (std::is_empty_v<CleanT>) {
+            return observers_.subscribeRaw(
+                ObserverEvent::OnRemove, info.id,
+                [f = std::forward<Fn>(fn)](World& w, EntityId e, void*) { f(w, e); });
+        } else {
+            return observers_.subscribeRaw(
+                ObserverEvent::OnRemove, info.id,
+                [f = std::forward<Fn>(fn)](World& w, EntityId e, void* ptr) {
+                    f(w, e, *static_cast<const CleanT*>(ptr));
+                });
+        }
+    }
+
+    template <typename T, typename Fn>
+    ObserverHandle onSet(Fn&& fn) {
+        using CleanT = std::remove_cvref_t<T>;
+        static_assert(!std::is_empty_v<CleanT>, "OnSet<T> requires a data component, not a zero-byte tag");
+        const TypeInfo& info = registry_.ensureRegistered<CleanT>();
+        return observers_.subscribeRaw(
+            ObserverEvent::OnSet, info.id,
+            [f = std::forward<Fn>(fn)](World& w, EntityId e, void* ptr) {
+                f(w, e, *static_cast<CleanT*>(ptr));
+            });
+    }
+
+    bool removeObserver(ObserverHandle handle) { return observers_.unsubscribe(handle); }
+    void flushObservers() { observers_.flush(*this); }
+    [[nodiscard]] ObserverRegistry& observers() noexcept { return observers_; }
+
+    // -------------------------------------------------------------------------
+    // Queries & Change Detection ticks
+    // -------------------------------------------------------------------------
+    template <typename... Terms>
+    [[nodiscard]] QueryBuilder<Terms...> query() {
+        return QueryBuilder<Terms...>(*this);
+    }
+
+    [[nodiscard]] uint64_t currentTick() const noexcept { return currentTick_; }
+    uint64_t advanceTick() noexcept { return ++currentTick_; }
+
+    // -------------------------------------------------------------------------
+    // Determinism verification
+    // -------------------------------------------------------------------------
+    /// Computes a deterministic 64-bit hash of the world state in canonical EntityId::index() order.
+    [[nodiscard]] uint64_t stateHash64() const noexcept;
+
+    // -------------------------------------------------------------------------
+    // Low-level accessors
+    // -------------------------------------------------------------------------
+    [[nodiscard]] ComponentRegistry& registry() noexcept { return registry_; }
+    [[nodiscard]] const ComponentRegistry& registry() const noexcept { return registry_; }
+    [[nodiscard]] QueryCache& queryCache() noexcept { return queryCache_; }
+    [[nodiscard]] ChunkPool& chunkPool() noexcept { return chunkPool_; }
+    [[nodiscard]] const std::vector<std::unique_ptr<Archetype>>& archetypes() const noexcept {
+        return archetypes_;
+    }
+    [[nodiscard]] EntityLocation entityLocation(EntityId entity) const noexcept {
+        return isAlive(entity) ? entityIndex_.get(entity) : EntityLocation{};
+    }
+
+private:
+    Archetype* getOrCreateArchetype(ArchetypeSignature signature);
+    Archetype* transitionAdd(Archetype* src, ComponentId compId);
+    Archetype* transitionRemove(Archetype* src, ComponentId compId);
+
+    void moveEntityBetweenArchetypes(EntityId entity, EntityLocation srcLoc, Archetype* dstArch,
+                                     uint32_t& outDstChunk, uint32_t& outDstRow);
+
+    void* prepareAddSlot(EntityId entity, const TypeInfo& info);
+    void notifyComponentMutation(EntityId entity, ComponentId compId, void* data, bool isAdd, bool isSet);
+
+    EntityPool entities_;
+    ComponentRegistry registry_;
+    ChunkPool chunkPool_;
+    EntityIndex entityIndex_;
+
+    std::vector<std::unique_ptr<Archetype>> archetypes_;
+    std::unordered_map<ArchetypeSignature, Archetype*, ArchetypeSignatureHash> archetypeMap_;
+    Archetype* emptyArchetype_{nullptr};
+    QueryCache queryCache_;
+
+    RelationStore relations_;
+    Hierarchy hierarchy_;
+    PrefabManager prefabs_;
+    ObserverRegistry observers_;
+
+    uint64_t currentTick_{1};
+    bool wasAlreadyPresent_{false};
+};
+
+// =============================================================================
+// QueryBuilder template method implementations
+// =============================================================================
+template <typename... Terms>
+QueryBuilder<Terms...>::QueryBuilder(World& world) : world_(&world) {
+    (addTermToFilter<Terms>(), ...);
+}
+
+template <typename... Terms>
+template <typename Term>
+void QueryBuilder<Terms...>::addTermToFilter() {
+    using Traits = detail::TermTraits<Term>;
+    const ComponentId cid = world_->registry().idOf<typename Traits::Component>();
+    if constexpr (Traits::isWith) {
+        filter_.withIds.push_back(cid);
+    }
+    if constexpr (Traits::isWithout) {
+        filter_.withoutIds.push_back(cid);
+    }
+    if constexpr (Traits::isChanged) {
+        changedIds_.push_back(cid);
+    }
+}
+
+template <typename... Terms>
+template <typename T>
+QueryBuilder<Terms...>& QueryBuilder<Terms...>::with() {
+    filter_.withIds.push_back(world_->registry().idOf<T>());
+    return *this;
+}
+
+template <typename... Terms>
+template <typename T>
+QueryBuilder<Terms...>& QueryBuilder<Terms...>::without() {
+    filter_.withoutIds.push_back(world_->registry().idOf<T>());
+    return *this;
+}
+
+template <typename... Terms>
+template <typename T>
+QueryBuilder<Terms...>& QueryBuilder<Terms...>::changed() {
+    const ComponentId cid = world_->registry().idOf<T>();
+    filter_.withIds.push_back(cid);
+    changedIds_.push_back(cid);
+    return *this;
+}
+
+template <typename... Terms>
+template <typename Fn>
+void QueryBuilder<Terms...>::eachChunk(Fn&& fn) {
+    filter_.canonicalize();
+    const auto& matched = world_->queryCache().matchingArchetypes(filter_, world_->archetypes());
+    const uint64_t tick = world_->currentTick();
+    const auto& reg = world_->registry();
+
+    for (Archetype* arch : matched) {
+        const uint32_t nChunks = arch->chunkCount();
+        for (uint32_t c = 0u; c < nChunks; ++c) {
+            if (arch->chunks()[c].count == 0u) {
+                continue;
+            }
+            if (!chunkPassesChangeFilter(*arch, c)) {
+                continue;
+            }
+            detail::invokeChunkCallback(AccessList{}, fn, *arch, reg, c, tick);
+        }
+    }
+}
+
+template <typename... Terms>
+template <typename Fn>
+void QueryBuilder<Terms...>::each(Fn&& fn) {
+    filter_.canonicalize();
+    const auto& matched = world_->queryCache().matchingArchetypes(filter_, world_->archetypes());
+    const uint64_t tick = world_->currentTick();
+    const auto& reg = world_->registry();
+
+    for (Archetype* arch : matched) {
+        const uint32_t nChunks = arch->chunkCount();
+        for (uint32_t c = 0u; c < nChunks; ++c) {
+            if (arch->chunks()[c].count == 0u) {
+                continue;
+            }
+            if (!chunkPassesChangeFilter(*arch, c)) {
+                continue;
+            }
+            detail::invokeRowCallbacks(AccessList{}, fn, *arch, reg, c, tick);
+        }
+    }
+}
+
+template <typename... Terms>
+template <typename Fn>
+void QueryBuilder<Terms...>::parallelEachChunk(IJobSystem& jobSystem, Fn&& fn) {
+    filter_.canonicalize();
+    const auto& matched = world_->queryCache().matchingArchetypes(filter_, world_->archetypes());
+    const uint64_t tick = world_->currentTick();
+    const auto& reg = world_->registry();
+
+    struct ChunkTask {
+        Archetype* arch;
+        uint32_t chunkIdx;
+    };
+    std::vector<ChunkTask> tasks;
+    for (Archetype* arch : matched) {
+        const uint32_t nChunks = arch->chunkCount();
+        for (uint32_t c = 0u; c < nChunks; ++c) {
+            if (arch->chunks()[c].count == 0u) {
+                continue;
+            }
+            if (!chunkPassesChangeFilter(*arch, c)) {
+                continue;
+            }
+            tasks.push_back(ChunkTask{arch, c});
+        }
+    }
+
+    if (tasks.empty()) {
+        return;
+    }
+
+    jobSystem.parallelFor(static_cast<uint32_t>(tasks.size()), 1u,
+                          [&](uint32_t begin, uint32_t end, uint32_t /*workerIdx*/) {
+                              for (uint32_t i = begin; i < end; ++i) {
+                                  detail::invokeChunkCallback(AccessList{}, fn, *tasks[i].arch,
+                                                              reg, tasks[i].chunkIdx, tick);
+                              }
+                          });
+}
+
+template <typename... Terms>
+uint32_t QueryBuilder<Terms...>::count() {
+    filter_.canonicalize();
+    const auto& matched = world_->queryCache().matchingArchetypes(filter_, world_->archetypes());
+    uint32_t total = 0u;
+    for (Archetype* arch : matched) {
+        const uint32_t nChunks = arch->chunkCount();
+        for (uint32_t c = 0u; c < nChunks; ++c) {
+            const uint32_t cnt = arch->chunks()[c].count;
+            if (cnt == 0u) {
+                continue;
+            }
+            if (!chunkPassesChangeFilter(*arch, c)) {
+                continue;
+            }
+            total += cnt;
+        }
+    }
+    return total;
+}
+
+} // namespace cyorbe

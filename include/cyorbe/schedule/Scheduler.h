@@ -1,0 +1,137 @@
+#pragma once
+
+#include "cyorbe/core/Component.h"
+#include "cyorbe/core/JobSystem.h"
+#include "cyorbe/schedule/CommandBuffer.h"
+#include "cyorbe/schedule/Phase.h"
+
+#include <array>
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace cyorbe {
+
+class World;
+
+/// Component Read/Write access declaration used by the Scheduler to build a race-free DAG.
+struct AccessDescriptor {
+    std::vector<ComponentId> reads;
+    std::vector<ComponentId> writes;
+    bool exclusiveWorldAccess{false};
+
+    void canonicalize();
+    [[nodiscard]] bool conflictsWith(const AccessDescriptor& other) const noexcept;
+};
+
+/// Execution context passed to every scheduled system.
+struct SystemContext {
+    World& world;
+    IJobSystem& jobSystem;
+    CommandBufferSet& commands;
+    uint32_t systemOrderId{0};
+    uint64_t lastRunTick{0};
+    uint64_t currentTick{0};
+    double deltaTime{0.0};
+
+    [[nodiscard]] ThreadCommandBuffer& cmd(uint32_t workerIdx) noexcept {
+        return commands.forWorker(workerIdx);
+    }
+
+    [[nodiscard]] ThreadCommandBuffer& cmd() noexcept {
+        return commands.forWorker(jobSystem.currentWorkerIndex());
+    }
+};
+
+using SystemCallback = std::function<void(SystemContext&)>;
+
+struct SystemDesc {
+    std::string name{};
+    Phase phase{Phase::Update};
+    AccessDescriptor access{};
+    SystemCallback callback{};
+};
+
+/// Automatic Read/Write DAG Parallel Scheduler with deterministic canonical CommandBuffer merging.
+/// Guarantees bit-identical world states between 1 thread and N threads.
+class Scheduler {
+public:
+    Scheduler() = default;
+
+    /// Fluent registration builder: scheduler.addSystem("Move", Phase::Update).read<Vel>().write<Pos>().run(fn);
+    class SystemBuilder {
+    public:
+        SystemBuilder(Scheduler& scheduler, std::string name, Phase phase);
+
+        template <typename T>
+        SystemBuilder& read() {
+            desc_.access.reads.push_back(componentIdOf<std::remove_cvref_t<T>>());
+            return *this;
+        }
+
+        template <typename T>
+        SystemBuilder& write() {
+            desc_.access.writes.push_back(componentIdOf<std::remove_cvref_t<T>>());
+            return *this;
+        }
+
+        SystemBuilder& readRaw(ComponentId cid) {
+            desc_.access.reads.push_back(cid);
+            return *this;
+        }
+
+        SystemBuilder& writeRaw(ComponentId cid) {
+            desc_.access.writes.push_back(cid);
+            return *this;
+        }
+
+        SystemBuilder& exclusive() {
+            desc_.access.exclusiveWorldAccess = true;
+            return *this;
+        }
+
+        uint32_t run(SystemCallback callback);
+
+    private:
+        Scheduler& scheduler_;
+        SystemDesc desc_;
+    };
+
+    SystemBuilder addSystem(std::string_view name, Phase phase = Phase::Update);
+    uint32_t registerSystem(SystemDesc desc);
+
+    /// Rebuilds the Read/Write dependency DAG into parallel stages for every phase.
+    void compile();
+
+    /// Executes all phases in order on `jobSystem`, merging CommandBuffers deterministically.
+    void run(World& world, IJobSystem& jobSystem, double deltaTime = 0.0);
+
+    /// Convenience single-phase execution.
+    void runPhase(Phase phase, World& world, IJobSystem& jobSystem, double deltaTime = 0.0);
+
+    /// Introspection for DAG verification & debugging.
+    [[nodiscard]] size_t systemCount() const noexcept { return systems_.size(); }
+    [[nodiscard]] size_t stageCount(Phase phase) const noexcept;
+    [[nodiscard]] const std::vector<std::vector<uint32_t>>& stages(Phase phase) const noexcept;
+    [[nodiscard]] bool systemsConflict(uint32_t sysA, uint32_t sysB) const noexcept;
+
+    void clear();
+
+private:
+    struct RegisteredSystem {
+        uint32_t orderId{0};
+        SystemDesc desc{};
+        uint64_t lastRunTick{0};
+    };
+
+    static constexpr size_t kPhaseCount = static_cast<size_t>(Phase::Count);
+
+    std::vector<RegisteredSystem> systems_;
+    std::array<std::vector<std::vector<uint32_t>>, kPhaseCount> phaseStages_;
+    CommandBufferSet commandBuffers_{1u};
+    bool dirty_{true};
+};
+
+} // namespace cyorbe

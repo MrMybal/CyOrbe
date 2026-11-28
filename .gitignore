@@ -1,0 +1,43 @@
+# Build outputs
+build/
+out/
+install/
+*.user
+.vs/
+.vscode/
+.idea/
+CMakeUserPresets.json
+
+# Binaries and artifacts
+*.obj
+*.o
+*.lib
+*.a
+*.dll
+*.so
+*.dylib
+*.exe
+*.pdb
+*.ilk
+*.exp
+*.log
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Documentation tools and private verification output
+.CyDocBuild/node_modules/
+.CyDocBuild/internal/
+.CyDocBuild/.cache/
+.CyDocBuild/vendor/
+
+# Local development settings and credentials
+.codex/
+.agents/
+.claude/
+.env
+.env.*
+!.env.example
+AGENTS.md
+CLAUDE.md

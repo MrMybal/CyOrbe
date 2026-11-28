@@ -1,0 +1,531 @@
+#include "cyorbe/world/World.h"
+
+#include <algorithm>
+#include <cassert>
+#include <cstring>
+
+namespace cyorbe {
+
+World::World() {
+    registry_.registerComponent<PrefabTag>("cyorbe.PrefabTag");
+    registry_.registerComponent<LocalTransform>("cyorbe.LocalTransform");
+    registry_.registerComponent<WorldTransform>("cyorbe.WorldTransform");
+    emptyArchetype_ = getOrCreateArchetype(ArchetypeSignature{});
+}
+
+World::~World() {
+    observers_.clear();
+    for (auto& arch : archetypes_) {
+        arch->destroyAll(chunkPool_);
+    }
+    archetypes_.clear();
+    archetypeMap_.clear();
+    queryCache_.clear();
+}
+
+void World::reserveEntities(uint32_t capacity) {
+    entities_.reserve(capacity);
+    entityIndex_.reserve(capacity);
+}
+
+void World::clear() {
+    observers_.clear();
+    relations_.clear();
+    prefabs_.clear();
+    for (auto& arch : archetypes_) {
+        arch->destroyAll(chunkPool_);
+    }
+    archetypes_.clear();
+    archetypeMap_.clear();
+    queryCache_.clear();
+    entities_.clear();
+    entityIndex_.clear();
+    currentTick_ = 1u;
+    emptyArchetype_ = getOrCreateArchetype(ArchetypeSignature{});
+}
+
+EntityId World::createEntity(EntityFlag flags) {
+    const EntityId id = entities_.create(flags);
+    uint32_t chunkIdx = 0u;
+    uint32_t rowIdx = 0u;
+    emptyArchetype_->allocateRow(id, currentTick_, chunkPool_, chunkIdx, rowIdx);
+    entityIndex_.set(id, EntityLocation{emptyArchetype_, chunkIdx, rowIdx});
+    return id;
+}
+
+EntityId World::cloneEntityFrom(const World& srcWorld, EntityId srcEntity, ComponentId extraTagOrPair) {
+    if (!srcWorld.isAlive(srcEntity)) {
+        return EntityId::null();
+    }
+    const EntityLocation srcLoc = srcWorld.entityLocation(srcEntity);
+    if (!srcLoc.isValid()) {
+        return createEntity(srcWorld.getFlags(srcEntity));
+    }
+
+    // Build destination signature in one shot (excluding source pair tags, optionally adding extraTagOrPair)
+    std::vector<ComponentId> dstIds;
+    dstIds.reserve(srcLoc.archetype->signature().ids.size() + 1u);
+    for (ComponentId cid : srcLoc.archetype->signature().ids) {
+        if (isPairComponentId(cid)) {
+            continue;
+        }
+        const TypeInfo* srcInfo = srcWorld.registry().find(cid);
+        if (srcInfo == nullptr) {
+            continue;
+        }
+        if (registry_.find(cid) == nullptr) {
+            registry_.registerTypeInfo(*srcInfo);
+        }
+        dstIds.push_back(cid);
+    }
+    if (extraTagOrPair != kInvalidComponentId) {
+        if (registry_.find(extraTagOrPair) == nullptr) {
+            registry_.registerPairTag(extraTagOrPair);
+        }
+        dstIds.push_back(extraTagOrPair);
+    }
+
+    Archetype* dstArch = getOrCreateArchetype(ArchetypeSignature(std::move(dstIds)));
+    const EntityId dstEnt = entities_.create(srcWorld.getFlags(srcEntity));
+    uint32_t dstChunk = 0u;
+    uint32_t dstRow = 0u;
+    dstArch->allocateRow(dstEnt, currentTick_, chunkPool_, dstChunk, dstRow);
+
+    // Copy all data columns directly into the destination chunk (zero intermediate archetype transitions!)
+    const uint32_t srcCols = srcLoc.archetype->dataColumnCount();
+    for (uint32_t sc = 0u; sc < srcCols; ++sc) {
+        const TypeInfo* info = srcLoc.archetype->dataColumnInfo(sc);
+        const uint32_t dc = dstArch->findDataColumn(info->id);
+        if (dc != UINT32_MAX) {
+            const void* srcPtr = srcLoc.archetype->componentPtr(srcLoc.chunkIndex, sc, srcLoc.rowIndex);
+            void* dstPtr = dstArch->componentPtr(dstChunk, dc, dstRow);
+            info->copyConstructAt(dstPtr, srcPtr);
+            dstArch->markColumnModified(dstChunk, dc, currentTick_);
+        }
+    }
+
+    entityIndex_.set(dstEnt, EntityLocation{dstArch, dstChunk, dstRow});
+    return dstEnt;
+}
+
+bool World::destroyEntity(EntityId entity) {
+    if (!entities_.isAlive(entity)) {
+        return false;
+    }
+
+    // 1. Handle incoming relations (OnDeleteTarget::Cascade / Remove / Keep)
+    const auto incoming = relations_.allIncoming(entity);
+    std::vector<EntityId> cascadeDestroy;
+    for (const auto& edge : incoming) {
+        const auto& pol = relations_.policy(edge.relation);
+        // Remove the edge first to avoid re-entrancy / cycles
+        relations_.remove(edge.source, edge.relation, entity);
+        if (pol.fragmentByTarget && isAlive(edge.source)) {
+            removeRaw(edge.source, makePairComponentId(edge.relation, entity));
+        }
+        if (pol.onDeleteTarget == OnDeleteTarget::Cascade) {
+            cascadeDestroy.push_back(edge.source);
+        }
+    }
+    relations_.clearIncoming(entity);
+
+    // Destroy cascaded dependents first while parent metadata is still coherent
+    for (EntityId dependent : cascadeDestroy) {
+        if (isAlive(dependent)) {
+            destroyEntity(dependent);
+        }
+    }
+
+    // Re-check liveness in case an observer destroyed this entity re-entrantly
+    if (!entities_.isAlive(entity)) {
+        return true;
+    }
+
+    // 2. Detach outgoing relations
+    relations_.clearOutgoing(entity);
+
+    // 3. Fire OnRemove observers for every component and tag on this entity BEFORE destruction
+    {
+        const EntityLocation loc = entityIndex_.get(entity);
+        if (loc.isValid()) {
+            const std::vector<ComponentId> comps = loc.archetype->signature().ids;
+            for (ComponentId cid : comps) {
+                if (isPairComponentId(cid)) {
+                    continue;
+                }
+                void* ptr = getMutRawNoOverride(entity, cid);
+                observers_.trigger(*this, ObserverEvent::OnRemove, cid, entity, ptr);
+            }
+        }
+    }
+
+    // 4. Clear prefab overrides & destroy entity row
+    prefabs_.clearAllOverrides(entity);
+
+    const EntityLocation finalLoc = entityIndex_.get(entity);
+    if (finalLoc.isValid()) {
+        EntityId movedEntity = EntityId::null();
+        finalLoc.archetype->destroyRow(finalLoc.chunkIndex, finalLoc.rowIndex,
+                                       currentTick_, chunkPool_, movedEntity);
+        if (movedEntity.isValid()) {
+            entityIndex_.set(movedEntity,
+                             EntityLocation{finalLoc.archetype, finalLoc.chunkIndex, finalLoc.rowIndex});
+        }
+        entityIndex_.remove(entity);
+    }
+
+    return entities_.destroy(entity);
+}
+
+Archetype* World::getOrCreateArchetype(ArchetypeSignature signature) {
+    if (auto it = archetypeMap_.find(signature); it != archetypeMap_.end()) {
+        return it->second;
+    }
+    const uint32_t newId = static_cast<uint32_t>(archetypes_.size());
+    auto arch = std::make_unique<Archetype>(newId, signature, registry_);
+    Archetype* rawPtr = arch.get();
+    archetypes_.push_back(std::move(arch));
+    archetypeMap_.emplace(rawPtr->signature(), rawPtr);
+    queryCache_.onArchetypeCreated(rawPtr);
+    return rawPtr;
+}
+
+Archetype* World::transitionAdd(Archetype* src, ComponentId compId) {
+    if (Archetype* cached = src->getAddEdge(compId)) {
+        return cached;
+    }
+    ArchetypeSignature dstSig = src->signature().with(compId);
+    Archetype* dst = getOrCreateArchetype(std::move(dstSig));
+    src->setAddEdge(compId, dst);
+    dst->setRemoveEdge(compId, src);
+    return dst;
+}
+
+Archetype* World::transitionRemove(Archetype* src, ComponentId compId) {
+    if (Archetype* cached = src->getRemoveEdge(compId)) {
+        return cached;
+    }
+    ArchetypeSignature dstSig = src->signature().without(compId);
+    Archetype* dst = getOrCreateArchetype(std::move(dstSig));
+    src->setRemoveEdge(compId, dst);
+    dst->setAddEdge(compId, src);
+    return dst;
+}
+
+void World::moveEntityBetweenArchetypes(EntityId entity, EntityLocation srcLoc, Archetype* dstArch,
+                                        uint32_t& outDstChunk, uint32_t& outDstRow) {
+    Archetype* srcArch = srcLoc.archetype;
+    dstArch->allocateRow(entity, currentTick_, chunkPool_, outDstChunk, outDstRow);
+
+    const uint32_t srcCols = srcArch->dataColumnCount();
+    for (uint32_t sc = 0u; sc < srcCols; ++sc) {
+        const TypeInfo* info = srcArch->dataColumnInfo(sc);
+        void* srcPtr = srcArch->componentPtr(srcLoc.chunkIndex, sc, srcLoc.rowIndex);
+        const uint32_t dc = dstArch->findDataColumn(info->id);
+        if (dc != UINT32_MAX) {
+            void* dstPtr = dstArch->componentPtr(outDstChunk, dc, outDstRow);
+            info->relocateAt(dstPtr, srcPtr);
+            const uint64_t srcTick = srcArch->columnModifiedTick(srcLoc.chunkIndex, sc);
+            if (srcTick > dstArch->columnModifiedTick(outDstChunk, dc)) {
+                dstArch->markColumnModified(outDstChunk, dc, srcTick);
+            }
+        } else {
+            info->destroyAt(srcPtr);
+        }
+    }
+
+    EntityId movedEntity = EntityId::null();
+    srcArch->fillVacatedRow(srcLoc.chunkIndex, srcLoc.rowIndex, currentTick_, chunkPool_, movedEntity);
+    if (movedEntity.isValid()) {
+        entityIndex_.set(movedEntity, EntityLocation{srcArch, srcLoc.chunkIndex, srcLoc.rowIndex});
+    }
+
+    entityIndex_.set(entity, EntityLocation{dstArch, outDstChunk, outDstRow});
+}
+
+void* World::prepareAddSlot(EntityId entity, const TypeInfo& info) {
+    wasAlreadyPresent_ = false;
+    if (!entities_.isAlive(entity)) {
+        return nullptr;
+    }
+
+    const EntityLocation loc = entityIndex_.get(entity);
+    if (!loc.isValid()) {
+        return nullptr;
+    }
+
+    if (loc.archetype->hasComponent(info.id)) {
+        wasAlreadyPresent_ = true;
+        const uint32_t col = loc.archetype->findDataColumn(info.id);
+        if (col == UINT32_MAX) {
+            return nullptr;
+        }
+        loc.archetype->markColumnModified(loc.chunkIndex, col, currentTick_);
+        return loc.archetype->componentPtr(loc.chunkIndex, col, loc.rowIndex);
+    }
+
+    Archetype* dstArch = transitionAdd(loc.archetype, info.id);
+    uint32_t dstChunk = 0u;
+    uint32_t dstRow = 0u;
+    moveEntityBetweenArchetypes(entity, loc, dstArch, dstChunk, dstRow);
+
+    const uint32_t col = dstArch->findDataColumn(info.id);
+    assert(col != UINT32_MAX);
+    dstArch->markColumnModified(dstChunk, col, currentTick_);
+    return dstArch->componentPtr(dstChunk, col, dstRow);
+}
+
+void World::notifyComponentMutation(EntityId entity, ComponentId compId, void* data,
+                                    bool isAdd, bool isSet) {
+    if (!prefabs_.isInternalSyncActive() && !isPairComponentId(compId)) {
+        if (prefabOf(entity).isValid()) {
+            prefabs_.markOverridden(entity, compId);
+        }
+        if (static_cast<uint16_t>(entities_.getFlags(entity) & EntityFlag::IsPrefab) != 0u) {
+            prefabs_.propagateComponent(*this, entity, compId);
+        }
+    }
+
+    if (!isPairComponentId(compId)) {
+        if (isAdd) {
+            observers_.trigger(*this, ObserverEvent::OnAdd, compId, entity, data);
+        }
+        if (isSet && data != nullptr) {
+            observers_.trigger(*this, ObserverEvent::OnSet, compId, entity, data);
+        }
+    }
+}
+
+void* World::addRaw(EntityId entity, ComponentId compId, const void* initialData) {
+    if (!entities_.isAlive(entity)) {
+        return nullptr;
+    }
+    const TypeInfo* info = registry_.find(compId);
+    if (info == nullptr) {
+        return nullptr;
+    }
+    if (info->isTag || info->size == 0u) {
+        addTagRaw(entity, compId);
+        return nullptr;
+    }
+
+    void* slot = prepareAddSlot(entity, *info);
+    if (slot == nullptr) {
+        return nullptr;
+    }
+
+    const bool isNew = !wasAlreadyPresent_;
+    if (wasAlreadyPresent_) {
+        if (initialData != nullptr) {
+            if (info->isTriviallyCopyable) {
+                std::memcpy(slot, initialData, info->size);
+            } else {
+                info->destroyAt(slot);
+                info->copyConstructAt(slot, initialData);
+            }
+        }
+    } else {
+        if (initialData != nullptr) {
+            info->copyConstructAt(slot, initialData);
+        } else {
+            info->constructDefaultAt(slot);
+        }
+    }
+
+    notifyComponentMutation(entity, compId, slot, isNew, true);
+    return slot;
+}
+
+bool World::addTagRaw(EntityId entity, ComponentId tagOrPairId) {
+    if (!entities_.isAlive(entity)) {
+        return false;
+    }
+    if (registry_.find(tagOrPairId) == nullptr) {
+        registry_.registerPairTag(tagOrPairId);
+    }
+    const EntityLocation loc = entityIndex_.get(entity);
+    if (!loc.isValid() || loc.archetype->hasComponent(tagOrPairId)) {
+        return false;
+    }
+
+    Archetype* dstArch = transitionAdd(loc.archetype, tagOrPairId);
+    uint32_t dstChunk = 0u;
+    uint32_t dstRow = 0u;
+    moveEntityBetweenArchetypes(entity, loc, dstArch, dstChunk, dstRow);
+
+    notifyComponentMutation(entity, tagOrPairId, nullptr, true, false);
+    return true;
+}
+
+bool World::removeRaw(EntityId entity, ComponentId compId) {
+    if (!entities_.isAlive(entity)) {
+        return false;
+    }
+    const EntityLocation loc = entityIndex_.get(entity);
+    if (!loc.isValid() || !loc.archetype->hasComponent(compId)) {
+        return false;
+    }
+
+    if (!isPairComponentId(compId)) {
+        void* dataPtr = getMutRawNoOverride(entity, compId);
+        observers_.trigger(*this, ObserverEvent::OnRemove, compId, entity, dataPtr);
+        if (!entities_.isAlive(entity)) {
+            return true;
+        }
+    }
+
+    const EntityLocation curLoc = entityIndex_.get(entity);
+    if (!curLoc.isValid() || !curLoc.archetype->hasComponent(compId)) {
+        return false;
+    }
+
+    Archetype* dstArch = transitionRemove(curLoc.archetype, compId);
+    uint32_t dstChunk = 0u;
+    uint32_t dstRow = 0u;
+    moveEntityBetweenArchetypes(entity, curLoc, dstArch, dstChunk, dstRow);
+
+    if (!prefabs_.isInternalSyncActive() && !isPairComponentId(compId)) {
+        if (prefabOf(entity).isValid()) {
+            prefabs_.markOverridden(entity, compId);
+        }
+        if (static_cast<uint16_t>(entities_.getFlags(entity) & EntityFlag::IsPrefab) != 0u) {
+            prefabs_.propagateRemoval(*this, entity, compId);
+        }
+    }
+
+    return true;
+}
+
+bool World::hasRaw(EntityId entity, ComponentId compId) const noexcept {
+    if (!entities_.isAlive(entity)) {
+        return false;
+    }
+    const EntityLocation loc = entityIndex_.get(entity);
+    return loc.isValid() && loc.archetype->hasComponent(compId);
+}
+
+const void* World::getRaw(EntityId entity, ComponentId compId) const noexcept {
+    if (!entities_.isAlive(entity)) {
+        return nullptr;
+    }
+    const EntityLocation loc = entityIndex_.get(entity);
+    if (!loc.isValid()) {
+        return nullptr;
+    }
+    const uint32_t col = loc.archetype->findDataColumn(compId);
+    if (col == UINT32_MAX) {
+        return nullptr;
+    }
+    return loc.archetype->componentPtr(loc.chunkIndex, col, loc.rowIndex);
+}
+
+void* World::getMutRawNoOverride(EntityId entity, ComponentId compId) noexcept {
+    if (!entities_.isAlive(entity)) {
+        return nullptr;
+    }
+    const EntityLocation loc = entityIndex_.get(entity);
+    if (!loc.isValid()) {
+        return nullptr;
+    }
+    const uint32_t col = loc.archetype->findDataColumn(compId);
+    if (col == UINT32_MAX) {
+        return nullptr;
+    }
+    loc.archetype->markColumnModified(loc.chunkIndex, col, currentTick_);
+    return loc.archetype->componentPtr(loc.chunkIndex, col, loc.rowIndex);
+}
+
+void* World::getMutRaw(EntityId entity, ComponentId compId) noexcept {
+    void* ptr = getMutRawNoOverride(entity, compId);
+    if (ptr != nullptr && !prefabs_.isInternalSyncActive() && !isPairComponentId(compId)) {
+        if (prefabOf(entity).isValid()) {
+            prefabs_.markOverridden(entity, compId);
+        }
+    }
+    return ptr;
+}
+
+bool World::addRelation(EntityId source, RelationId rel, EntityId target) {
+    if (!entities_.isAlive(source) || !entities_.isAlive(target) || source.index() == target.index()) {
+        return false;
+    }
+
+    EntityId replacedTarget = EntityId::null();
+    if (!relations_.add(source, rel, target, replacedTarget)) {
+        return false;
+    }
+
+    const auto& pol = relations_.policy(rel);
+    if (pol.fragmentByTarget) {
+        if (replacedTarget.isValid()) {
+            removeRaw(source, makePairComponentId(rel, replacedTarget));
+        }
+        addTagRaw(source, makePairComponentId(rel, target));
+    }
+    return true;
+}
+
+bool World::removeRelation(EntityId source, RelationId rel, EntityId target) {
+    if (!relations_.remove(source, rel, target)) {
+        return false;
+    }
+    const auto& pol = relations_.policy(rel);
+    if (pol.fragmentByTarget && entities_.isAlive(source)) {
+        removeRaw(source, makePairComponentId(rel, target));
+    }
+    return true;
+}
+
+bool World::hasRelation(EntityId source, RelationId rel, EntityId target) const noexcept {
+    if (!entities_.isAlive(source) || !entities_.isAlive(target)) {
+        return false;
+    }
+    return relations_.has(source, rel, target);
+}
+
+uint64_t World::stateHash64() const noexcept {
+    uint64_t h = kFnv1aOffsetBasis64;
+    h = hashCombine64(h, static_cast<uint64_t>(entities_.aliveCount()));
+
+    const uint32_t slots = entities_.slotCount();
+    for (uint32_t idx = 0u; idx < slots; ++idx) {
+        const EntityId e = entities_.currentEntity(idx);
+        if (!e.isValid()) {
+            continue;
+        }
+        h = hashCombine64(h, e.raw);
+
+        const EntityLocation loc = entityIndex_.get(e);
+        if (loc.isValid()) {
+            const Archetype* arch = loc.archetype;
+            h = hashCombine64(h, arch->signature().hash);
+
+            const uint32_t cols = arch->dataColumnCount();
+            for (uint32_t c = 0u; c < cols; ++c) {
+                const TypeInfo* info = arch->dataColumnInfo(c);
+                h = hashCombine64(h, info->id);
+                const void* ptr = arch->componentPtr(loc.chunkIndex, c, loc.rowIndex);
+                info->hashAt(ptr, h);
+            }
+        }
+
+        // Include outgoing relations in deterministic canonical order
+        auto outgoing = relations_.allOutgoing(e);
+        if (!outgoing.empty()) {
+            std::sort(outgoing.begin(), outgoing.end(), [](const Pair& a, const Pair& b) {
+                if (a.relation != b.relation) {
+                    return a.relation < b.relation;
+                }
+                return a.target.raw < b.target.raw;
+            });
+            for (const Pair& p : outgoing) {
+                h = hashCombine64(h, p.toComponentId());
+                h = hashCombine64(h, p.target.raw);
+            }
+        }
+    }
+
+    return h;
+}
+
+} // namespace cyorbe

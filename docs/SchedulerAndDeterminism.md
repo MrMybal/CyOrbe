@@ -1,0 +1,29 @@
+# Parallel Scheduler & Determinism
+
+## Execution Phases
+
+Systems are assigned to one of six ordered phases:
+
+1. `Phase::PreUpdate`
+2. `Phase::FixedPhysics`
+3. `Phase::Update`
+4. `Phase::TransformPropagate`
+5. `Phase::PostUpdate`
+6. `Phase::RenderExtract`
+
+## Automatic Read/Write Conflict DAG
+
+Each system declares `read<T>()`, `write<T>()`, or `exclusive()` accesses. `Scheduler::compile()` partitions systems within each phase into topological stages:
+
+- Systems with disjoint writes (including shared `Read<T>` + `Read<T>`) are placed in the **same parallel stage** and dispatched concurrently via `IJobSystem::executeBatch`.
+- Systems with Read/Write or Write/Write conflicts are serialized across consecutive stages while preserving deterministic registration order.
+- `QueryCache` uses `std::shared_mutex` to protect its cache. Component access and callback captures must still obey the declared system access and application synchronization rules.
+
+## Deterministic Thread-Local CommandBuffers
+
+During parallel jobs, structural mutations (`createEntity`, `destroyEntity`, `addComponent`, `setComponent`, `removeComponent`, `addRelation`, `removeRelation`) are recorded into per-worker `ThreadCommandBuffer` instances backed by fixed-address 16 KB linear arena blocks:
+
+- Every command is tagged with `CommandSortKey { systemOrderId, chunkIndex, rowIndex, sequenceIndex }`.
+- At stage sync points, `CommandBufferSet::playback(world)` merges all worker buffers by stably sorting strictly on `CommandSortKey` (never OS thread ID or timing).
+- Deferred entity handles (`DeferredEntity`) resolve in canonical order. Equivalent inputs, unambiguous logical sort keys and deterministic application systems are required for matching entity assignments and state across worker counts.
+- The build avoids `/fp:fast` and `-ffast-math`; it does not establish cross-platform floating-point identity. Validate replay behavior with the application's actual components and inputs.

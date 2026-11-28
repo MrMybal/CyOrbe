@@ -1,0 +1,46 @@
+---
+id: scheduling
+title: Systems, commands and observers
+description: Declare access conflicts and synchronize structural changes deterministically.
+section: Execution
+order: 20
+revision: 1
+---
+
+## Register systems {#systems}
+
+`Scheduler::addSystem(name, phase)` returns a builder supporting `read<T>()`, `write<T>()`, `exclusive()` and `run(callback)`. The callback receives `SystemContext`, including the world, job system and delta time. Declare every component access; the scheduler cannot infer accesses hidden in application code.
+
+```cpp
+cyorbe::Scheduler scheduler;
+scheduler.addSystem("Move", cyorbe::Phase::Update)
+    .write<cyorbe::LocalTransform>()
+    .run([](cyorbe::SystemContext& ctx) {
+        ctx.world.query<cyorbe::Write<cyorbe::LocalTransform>>()
+            .each([&](cyorbe::LocalTransform& t) {
+                t.position.x += ctx.deltaTime;
+            });
+    });
+cyorbe::WorkStealingJobSystem jobs(4u);
+scheduler.run(world, jobs, 0.016);
+```
+
+Within a phase, disjoint accesses can run in the same parallel stage. Read/write and write/write conflicts create ordering dependencies. `InlineJobSystem` provides a serial executor; `IJobSystem` is the integration point for an existing worker pool.
+
+## Ordered phases {#phases}
+
+The phase order is `PreUpdate`, `FixedPhysics`, `Update`, `TransformPropagate`, `PostUpdate`, then `RenderExtract`. Place transform propagation after the systems that modify local transforms. Fixed-step timing and repeated physics updates remain application responsibilities.
+
+## Deferred structural commands {#commands}
+
+Use a worker's `ThreadCommandBuffer` to record entity creation/destruction, component changes and relation changes during parallel work. `CommandBufferSet::playback(world)` applies queued commands at synchronization points. A `DeferredEntity` identifies a queued creation until playback resolves it.
+
+Each command carries `CommandSortKey { systemOrderId, chunkIndex, rowIndex, sequenceIndex }`. Assign keys from logical work order, with an unambiguous sequence for commands on the same row. Do not use thread IDs, completion order or wall-clock time as sort keys.
+
+## Determinism boundaries {#determinism}
+
+Canonical ordering makes deferred operations independent of worker completion order. Your system algorithms, access declarations, random inputs and reduction order must also be deterministic. The project's compiler flags avoid fast floating-point modes; that does not establish identical floating-point results across different architectures or compilers. Use `World::stateHash64()` to compare the state relevant to your replay scenario.
+
+## Observers {#observers}
+
+`world.onAdd<T>`, `world.onRemove<T>` and `world.onSet<T>` register callbacks for component events. Immediate mode runs with the triggering operation; deferred mode flushes at a synchronization point. Avoid reentrant structural edits in callbacks and keep observer side effects compatible with the host's threading and ordering rules.

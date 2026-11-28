@@ -1,0 +1,684 @@
+#include "cyorbe/persistence/WorldSerializer.h"
+#include "cyorbe/persistence/Replication.h"
+
+#include <algorithm>
+#include <unordered_set>
+
+namespace cyorbe {
+
+namespace {
+
+struct SerializedComponentRecord {
+    std::string typeName;
+    bool isTag{false};
+    std::vector<uint8_t> payload;
+};
+
+struct SerializedRelationRecord {
+    uint32_t relationId{0};
+    uint64_t targetPersistentId{0};
+};
+
+struct SerializedEntityRecord {
+    uint64_t persistentId{0};
+    uint16_t flags{0};
+    std::vector<SerializedComponentRecord> components;
+    std::vector<SerializedRelationRecord> relations;
+};
+
+struct WorldBinaryDocument {
+    uint32_t formatVersion{1};
+    uint64_t worldTick{1};
+    std::vector<SerializedEntityRecord> entities;
+};
+
+} // namespace
+
+} // namespace cyorbe
+
+namespace cykive {
+
+template <>
+struct TypeSchema<cyorbe::SerializedComponentRecord> {
+    static constexpr std::string_view kTypeName = "cyorbe.SerializedComponentRecord";
+    static constexpr SchemaVersion kVersion = 1;
+
+    static void describe(auto& s) {
+        s.template field<1>("typeName", &cyorbe::SerializedComponentRecord::typeName);
+        s.template field<2>("isTag", &cyorbe::SerializedComponentRecord::isTag).defaultValue(false);
+        s.template field<3>("payload", &cyorbe::SerializedComponentRecord::payload);
+    }
+};
+
+template <>
+struct TypeSchema<cyorbe::SerializedRelationRecord> {
+    static constexpr std::string_view kTypeName = "cyorbe.SerializedRelationRecord";
+    static constexpr SchemaVersion kVersion = 1;
+
+    static void describe(auto& s) {
+        s.template field<1>("relationId", &cyorbe::SerializedRelationRecord::relationId);
+        s.template field<2>("targetPersistentId", &cyorbe::SerializedRelationRecord::targetPersistentId);
+    }
+};
+
+template <>
+struct TypeSchema<cyorbe::SerializedEntityRecord> {
+    static constexpr std::string_view kTypeName = "cyorbe.SerializedEntityRecord";
+    static constexpr SchemaVersion kVersion = 1;
+
+    static void describe(auto& s) {
+        s.template field<1>("persistentId", &cyorbe::SerializedEntityRecord::persistentId);
+        s.template field<2>("flags", &cyorbe::SerializedEntityRecord::flags).defaultValue(uint16_t{0});
+        s.template field<3>("components", &cyorbe::SerializedEntityRecord::components);
+        s.template field<4>("relations", &cyorbe::SerializedEntityRecord::relations);
+    }
+};
+
+template <>
+struct TypeSchema<cyorbe::WorldBinaryDocument> {
+    static constexpr std::string_view kTypeName = "cyorbe.WorldBinaryDocument";
+    static constexpr SchemaVersion kVersion = 1;
+
+    static void describe(auto& s) {
+        s.template field<1>("formatVersion", &cyorbe::WorldBinaryDocument::formatVersion).defaultValue(uint32_t{1});
+        s.template field<2>("worldTick", &cyorbe::WorldBinaryDocument::worldTick).defaultValue(uint64_t{1});
+        s.template field<3>("entities", &cyorbe::WorldBinaryDocument::entities);
+    }
+};
+
+} // namespace cykive
+
+namespace cyorbe {
+
+// =============================================================================
+// EntityRemapContext
+// =============================================================================
+
+void EntityRemapContext::clear() {
+    entityToPersistent_.clear();
+    persistentToEntity_.clear();
+    nextAutoId_ = 1ULL;
+}
+
+void EntityRemapContext::bind(EntityId entity, uint64_t persistentId) {
+    if (!entity.isValid() || persistentId == 0ULL) {
+        return;
+    }
+    entityToPersistent_[entity.identityKey()] = persistentId;
+    persistentToEntity_[persistentId] = entity;
+    if (persistentId >= nextAutoId_) {
+        nextAutoId_ = persistentId + 1ULL;
+    }
+}
+
+uint64_t EntityRemapContext::getOrAssignPersistentId(const World& world, EntityId entity) {
+    if (!entity.isValid()) {
+        return 0ULL;
+    }
+    if (auto it = entityToPersistent_.find(entity.identityKey()); it != entityToPersistent_.end()) {
+        return it->second;
+    }
+    uint64_t pid = 0ULL;
+    if (const auto* comp = world.get<PersistentId>(entity); comp != nullptr && comp->uuid != 0ULL) {
+        pid = comp->uuid;
+    } else {
+        while (persistentToEntity_.find(nextAutoId_) != persistentToEntity_.end()) {
+            ++nextAutoId_;
+        }
+        pid = nextAutoId_++;
+    }
+    bind(entity, pid);
+    return pid;
+}
+
+uint64_t EntityRemapContext::findPersistentId(EntityId entity) const noexcept {
+    if (!entity.isValid()) {
+        return 0ULL;
+    }
+    if (auto it = entityToPersistent_.find(entity.identityKey()); it != entityToPersistent_.end()) {
+        return it->second;
+    }
+    return 0ULL;
+}
+
+EntityId EntityRemapContext::findEntity(uint64_t persistentId) const noexcept {
+    if (persistentId == 0ULL) {
+        return EntityId::null();
+    }
+    if (auto it = persistentToEntity_.find(persistentId); it != persistentToEntity_.end()) {
+        return it->second;
+    }
+    return EntityId::null();
+}
+
+void EntityRemapContext::encodeRef(const World& world, EntityRef& ref) {
+    if (ref.entity.isValid() && world.isAlive(ref.entity)) {
+        ref.persistentId = getOrAssignPersistentId(world, ref.entity);
+    } else if (!ref.entity.isValid() && ref.persistentId == 0ULL) {
+        ref.persistentId = 0ULL;
+    }
+}
+
+void EntityRemapContext::decodeRef(EntityRef& ref) const noexcept {
+    if (ref.persistentId != 0ULL) {
+        ref.entity = findEntity(ref.persistentId);
+    } else {
+        ref.entity = EntityId::null();
+    }
+}
+
+// =============================================================================
+// PersistenceRegistry
+// =============================================================================
+
+PersistenceRegistry::PersistenceRegistry() {
+    registerComponent<LocalTransform>({}, {}, true, true);
+    registerComponent<WorldTransform>({}, {}, true, true);
+    registerComponent<SectorInfo>({}, {}, false, false);
+    registerComponent<PersistentId>({}, {}, false, false);
+    registerComponent<NetworkId>({}, {}, false, false);
+
+    registerTag<PrefabTag>("cyorbe.PrefabTag", false, false);
+    registerTag<ReplicatedTag>("cyorbe.ReplicatedTag", false, false);
+    registerTag<RollbackStateTag>("cyorbe.RollbackStateTag", false, false);
+}
+
+void PersistenceRegistry::registerCodec(ComponentCodec codec) {
+    const ComponentId cid = codec.componentId;
+    const std::string name = codec.typeName;
+    nameToId_[name] = cid;
+    byId_[cid] = std::move(codec);
+
+    // Rebuild canonical sorted codec list (sorted by typeName for deterministic iteration)
+    ordered_.clear();
+    ordered_.reserve(byId_.size());
+    for (const auto& [id, c] : byId_) {
+        ordered_.push_back(&c);
+    }
+    std::sort(ordered_.begin(), ordered_.end(), [](const ComponentCodec* a, const ComponentCodec* b) {
+        return a->typeName < b->typeName;
+    });
+}
+
+const ComponentCodec* PersistenceRegistry::findById(ComponentId cid) const noexcept {
+    if (auto it = byId_.find(cid); it != byId_.end()) {
+        return &it->second;
+    }
+    return nullptr;
+}
+
+const ComponentCodec* PersistenceRegistry::findByName(std::string_view name) const noexcept {
+    if (auto it = nameToId_.find(std::string(name)); it != nameToId_.end()) {
+        return findById(it->second);
+    }
+    return nullptr;
+}
+
+// =============================================================================
+// WorldSerializer — Binary (.cykive)
+// =============================================================================
+
+Expected<std::vector<uint8_t>> WorldSerializer::saveBinary(
+    const World& world,
+    const WorldSaveOptions& opts,
+    EntityRemapContext* remapCtx) const {
+    if (registry_ == nullptr) {
+        return Status::error(StatusCode::InvalidState, "WorldSerializer has null PersistenceRegistry");
+    }
+
+    EntityRemapContext localRemap;
+    EntityRemapContext& remap = remapCtx != nullptr ? *remapCtx : localRemap;
+
+    // Pass 1: collect entities in canonical EntityId::index() order & bind persistentIds
+    std::vector<EntityId> entitiesToSave;
+    const uint32_t slotCount = world.entitySlotCount();
+    entitiesToSave.reserve(world.entityCount());
+    for (uint32_t idx = 0u; idx < slotCount; ++idx) {
+        const EntityId e = world.currentEntity(idx);
+        if (!e.isValid()) {
+            continue;
+        }
+        if (opts.entityFilter && !opts.entityFilter(e)) {
+            continue;
+        }
+        (void)remap.getOrAssignPersistentId(world, e);
+        entitiesToSave.push_back(e);
+    }
+
+    cykive::WriteOptions wOpts{};
+    wOpts.deterministic = opts.deterministic;
+    wOpts.embedSchema = opts.embedSchema;
+    wOpts.compression = opts.compression;
+
+    WorldBinaryDocument doc{};
+    doc.formatVersion = 1u;
+    doc.worldTick = world.currentTick();
+    doc.entities.reserve(entitiesToSave.size());
+
+    // Pass 2: serialize components & relations per entity
+    for (EntityId e : entitiesToSave) {
+        SerializedEntityRecord rec{};
+        rec.persistentId = remap.getOrAssignPersistentId(world, e);
+        rec.flags = static_cast<uint16_t>(world.getFlags(e));
+
+        const EntityLocation loc = world.entityLocation(e);
+        if (loc.isValid()) {
+            // Collect registered components present on this entity, sorted by typeName
+            std::vector<const ComponentCodec*> codecs;
+            for (ComponentId cid : loc.archetype->signature().ids) {
+                if (isPairComponentId(cid)) {
+                    continue;
+                }
+                if (const ComponentCodec* codec = registry_->findById(cid)) {
+                    codecs.push_back(codec);
+                }
+            }
+            std::sort(codecs.begin(), codecs.end(), [](const ComponentCodec* a, const ComponentCodec* b) {
+                return a->typeName < b->typeName;
+            });
+
+            for (const ComponentCodec* codec : codecs) {
+                SerializedComponentRecord compRec{};
+                compRec.typeName = codec->typeName;
+                compRec.isTag = codec->isTag;
+                if (!codec->isTag && codec->encodeBinary) {
+                    auto encoded = codec->encodeBinary(world, e, wOpts, remap);
+                    if (!encoded) {
+                        return encoded.status();
+                    }
+                    compRec.payload = std::move(encoded.value());
+                }
+                rec.components.push_back(std::move(compRec));
+            }
+        }
+
+        // Outgoing relations sorted canonically by (relationId, targetPersistentId)
+        auto outgoing = world.relations().allOutgoing(e);
+        for (const Pair& p : outgoing) {
+            if (!world.isAlive(p.target)) {
+                continue;
+            }
+            uint64_t targetPid = remap.findPersistentId(p.target);
+            if (targetPid == 0ULL) {
+                if (const auto* tp = world.get<PersistentId>(p.target); tp != nullptr && tp->uuid != 0ULL) {
+                    targetPid = tp->uuid;
+                }
+            }
+            if (targetPid != 0ULL) {
+                rec.relations.push_back(SerializedRelationRecord{p.relation, targetPid});
+            }
+        }
+        std::sort(rec.relations.begin(), rec.relations.end(),
+                  [](const SerializedRelationRecord& a, const SerializedRelationRecord& b) {
+                      if (a.relationId != b.relationId) {
+                          return a.relationId < b.relationId;
+                      }
+                      return a.targetPersistentId < b.targetPersistentId;
+                  });
+
+        doc.entities.push_back(std::move(rec));
+    }
+
+    auto result = cykive::BinaryWriter::writeDocument(doc, wOpts);
+    if (!result) {
+        return Status::error(StatusCode::InternalError, result.status().toString());
+    }
+    return std::move(result.value());
+}
+
+Status WorldSerializer::loadBinary(
+    std::span<const uint8_t> bytes,
+    World& world,
+    const WorldLoadOptions& opts,
+    EntityRemapContext* remapCtx) const {
+    if (registry_ == nullptr) {
+        return Status::error(StatusCode::InvalidState, "WorldSerializer has null PersistenceRegistry");
+    }
+
+    cykive::ReadOptions rOpts{};
+    rOpts.compression = opts.compression;
+    rOpts.limits = opts.limits;
+    rOpts.migrations = &registry_->migrations();
+
+    auto docRes = cykive::BinaryReader::readDocument<WorldBinaryDocument>(bytes, rOpts);
+    if (!docRes) {
+        return Status::error(StatusCode::InvalidState, docRes.status().toString());
+    }
+    const WorldBinaryDocument& doc = docRes.value();
+
+    if (opts.clearWorldBeforeLoad) {
+        world.clear();
+    }
+
+    EntityRemapContext localRemap;
+    EntityRemapContext& remap = remapCtx != nullptr ? *remapCtx : localRemap;
+
+    // Pass 1: create entities and register persistentId -> live EntityId bindings
+    std::vector<EntityId> createdEntities;
+    createdEntities.reserve(doc.entities.size());
+    for (const auto& rec : doc.entities) {
+        EntityId e = world.createEntity(static_cast<EntityFlag>(rec.flags));
+        if (rec.persistentId != 0ULL) {
+            remap.bind(e, rec.persistentId);
+        }
+        createdEntities.push_back(e);
+    }
+
+    // Pass 2: decode all components (running CyKive::MigrationRegistry automatically)
+    for (size_t i = 0; i < doc.entities.size(); ++i) {
+        const auto& rec = doc.entities[i];
+        const EntityId e = createdEntities[i];
+
+        for (const auto& compRec : rec.components) {
+            const ComponentCodec* codec = registry_->findByName(compRec.typeName);
+            if (codec == nullptr) {
+                continue;
+            }
+            if (compRec.isTag || codec->isTag) {
+                if (codec->setFromPtr) {
+                    codec->setFromPtr(world, e, nullptr);
+                } else {
+                    world.addTagRaw(e, codec->componentId);
+                }
+            } else if (codec->decodeBinary) {
+                Status st = codec->decodeBinary(world, e, compRec.payload, rOpts);
+                if (!st) {
+                    return st;
+                }
+            }
+        }
+    }
+
+    // Pass 3: restore relations (ChildOf, InstanceOf, InSector, InLocalGrid, custom)
+    for (size_t i = 0; i < doc.entities.size(); ++i) {
+        const auto& rec = doc.entities[i];
+        const EntityId e = createdEntities[i];
+
+        for (const auto& relRec : rec.relations) {
+            const EntityId target = remap.findEntity(relRec.targetPersistentId);
+            if (target.isValid() && world.isAlive(target)) {
+                world.addRelation(e, relRec.relationId, target);
+            }
+        }
+    }
+
+    // Pass 4: remap EntityRef fields across all loaded entities
+    for (size_t i = 0; i < doc.entities.size(); ++i) {
+        const auto& rec = doc.entities[i];
+        const EntityId e = createdEntities[i];
+
+        for (const auto& compRec : rec.components) {
+            const ComponentCodec* codec = registry_->findByName(compRec.typeName);
+            if (codec != nullptr && codec->remapAfterLoad) {
+                codec->remapAfterLoad(world, e, remap);
+            }
+        }
+    }
+
+    return Status::success();
+}
+
+// =============================================================================
+// WorldSerializer — JSON (human-readable + CyKive JSON Migrations)
+// =============================================================================
+
+Expected<std::string> WorldSerializer::saveJson(
+    const World& world,
+    const WorldSaveOptions& opts,
+    EntityRemapContext* remapCtx) const {
+    if (registry_ == nullptr) {
+        return Status::error(StatusCode::InvalidState, "WorldSerializer has null PersistenceRegistry");
+    }
+
+    EntityRemapContext localRemap;
+    EntityRemapContext& remap = remapCtx != nullptr ? *remapCtx : localRemap;
+
+    std::vector<EntityId> entitiesToSave;
+    const uint32_t slotCount = world.entitySlotCount();
+    entitiesToSave.reserve(world.entityCount());
+    for (uint32_t idx = 0u; idx < slotCount; ++idx) {
+        const EntityId e = world.currentEntity(idx);
+        if (!e.isValid()) {
+            continue;
+        }
+        if (opts.entityFilter && !opts.entityFilter(e)) {
+            continue;
+        }
+        (void)remap.getOrAssignPersistentId(world, e);
+        entitiesToSave.push_back(e);
+    }
+
+    cykive::JsonWriteOptions jOpts{};
+    jOpts.pretty = true;
+    jOpts.deterministic = opts.deterministic;
+    jOpts.includeTypeMetadata = true;
+
+    cykive::JsonArray entityArray;
+    entityArray.reserve(entitiesToSave.size());
+
+    for (EntityId e : entitiesToSave) {
+        cykive::JsonObject entObj;
+        entObj["persistentId"] = cykive::JsonValue(remap.getOrAssignPersistentId(world, e));
+        entObj["flags"] = cykive::JsonValue(static_cast<uint64_t>(world.getFlags(e)));
+
+        cykive::JsonObject compsObj;
+        cykive::JsonArray tagsArr;
+
+        const EntityLocation loc = world.entityLocation(e);
+        if (loc.isValid()) {
+            std::vector<const ComponentCodec*> codecs;
+            for (ComponentId cid : loc.archetype->signature().ids) {
+                if (isPairComponentId(cid)) {
+                    continue;
+                }
+                if (const ComponentCodec* codec = registry_->findById(cid)) {
+                    codecs.push_back(codec);
+                }
+            }
+            std::sort(codecs.begin(), codecs.end(), [](const ComponentCodec* a, const ComponentCodec* b) {
+                return a->typeName < b->typeName;
+            });
+
+            for (const ComponentCodec* codec : codecs) {
+                if (codec->isTag) {
+                    tagsArr.push_back(cykive::JsonValue(codec->typeName));
+                } else if (codec->encodeJson) {
+                    auto jRes = codec->encodeJson(world, e, jOpts, remap);
+                    if (!jRes) {
+                        return jRes.status();
+                    }
+                    compsObj[codec->typeName] = std::move(jRes.value());
+                }
+            }
+        }
+
+        entObj["components"] = cykive::JsonValue(std::move(compsObj));
+        entObj["tags"] = cykive::JsonValue(std::move(tagsArr));
+
+        cykive::JsonArray relsArr;
+        auto outgoing = world.relations().allOutgoing(e);
+        std::vector<SerializedRelationRecord> rels;
+        for (const Pair& p : outgoing) {
+            if (!world.isAlive(p.target)) {
+                continue;
+            }
+            uint64_t targetPid = remap.findPersistentId(p.target);
+            if (targetPid == 0ULL) {
+                if (const auto* tp = world.get<PersistentId>(p.target); tp != nullptr && tp->uuid != 0ULL) {
+                    targetPid = tp->uuid;
+                }
+            }
+            if (targetPid != 0ULL) {
+                rels.push_back(SerializedRelationRecord{p.relation, targetPid});
+            }
+        }
+        std::sort(rels.begin(), rels.end(),
+                  [](const SerializedRelationRecord& a, const SerializedRelationRecord& b) {
+                      if (a.relationId != b.relationId) {
+                          return a.relationId < b.relationId;
+                      }
+                      return a.targetPersistentId < b.targetPersistentId;
+                  });
+        for (const auto& r : rels) {
+            cykive::JsonObject relObj;
+            relObj["relationId"] = cykive::JsonValue(static_cast<uint64_t>(r.relationId));
+            relObj["targetPersistentId"] = cykive::JsonValue(r.targetPersistentId);
+            relsArr.push_back(cykive::JsonValue(std::move(relObj)));
+        }
+        entObj["relations"] = cykive::JsonValue(std::move(relsArr));
+
+        entityArray.push_back(cykive::JsonValue(std::move(entObj)));
+    }
+
+    cykive::JsonObject root;
+    root["__type"] = cykive::JsonValue("cyorbe.WorldScene");
+    root["formatVersion"] = cykive::JsonValue(uint64_t{1});
+    root["worldTick"] = cykive::JsonValue(world.currentTick());
+    root["entities"] = cykive::JsonValue(std::move(entityArray));
+
+    return cykive::JsonWriter::formatJson(cykive::JsonValue(std::move(root)), jOpts);
+}
+
+Status WorldSerializer::loadJson(
+    std::string_view jsonText,
+    World& world,
+    const WorldLoadOptions& opts,
+    EntityRemapContext* remapCtx) const {
+    if (registry_ == nullptr) {
+        return Status::error(StatusCode::InvalidState, "WorldSerializer has null PersistenceRegistry");
+    }
+
+    cykive::JsonReadOptions jOpts{};
+    jOpts.limits = opts.limits;
+    jOpts.allowComments = opts.allowJsonComments;
+    jOpts.allowTrailingCommas = opts.allowJsonComments;
+    jOpts.migrations = &registry_->migrations();
+
+    auto parsed = cykive::JsonReader::parseJson(jsonText, jOpts);
+    if (!parsed) {
+        return Status::error(StatusCode::InvalidState, parsed.status().toString());
+    }
+    const auto* rootObj = parsed.value().asObject();
+    if (rootObj == nullptr) {
+        return Status::error(StatusCode::InvalidState, "Root JSON value must be an object");
+    }
+    auto entIt = rootObj->find("entities");
+    if (entIt == rootObj->end() || !entIt->second.isArray()) {
+        return Status::error(StatusCode::InvalidState, "Missing entities array in World JSON");
+    }
+    const auto& entArr = *entIt->second.asArray();
+
+    if (opts.clearWorldBeforeLoad) {
+        world.clear();
+    }
+
+    EntityRemapContext localRemap;
+    EntityRemapContext& remap = remapCtx != nullptr ? *remapCtx : localRemap;
+
+    std::vector<EntityId> createdEntities;
+    createdEntities.reserve(entArr.size());
+
+    // Pass 1: create entities
+    for (const auto& item : entArr) {
+        const auto* eObj = item.asObject();
+        if (eObj == nullptr) {
+            return Status::error(StatusCode::InvalidState, "Entity entry must be a JSON object");
+        }
+        uint64_t pid = 0ULL;
+        uint16_t flags = 0u;
+        if (auto it = eObj->find("persistentId"); it != eObj->end()) {
+            auto r = it->second.toUInt64();
+            if (!r) return Status::error(StatusCode::InvalidState, r.status().toString());
+            pid = r.value();
+        }
+        if (auto it = eObj->find("flags"); it != eObj->end()) {
+            auto r = it->second.toUInt64();
+            if (!r) return Status::error(StatusCode::InvalidState, r.status().toString());
+            flags = static_cast<uint16_t>(r.value());
+        }
+        EntityId e = world.createEntity(static_cast<EntityFlag>(flags));
+        if (pid != 0ULL) {
+            remap.bind(e, pid);
+        }
+        createdEntities.push_back(e);
+    }
+
+    // Pass 2: decode components & tags
+    for (size_t i = 0; i < entArr.size(); ++i) {
+        const auto& eObj = *entArr[i].asObject();
+        const EntityId e = createdEntities[i];
+
+        if (auto tit = eObj.find("tags"); tit != eObj.end() && tit->second.isArray()) {
+            for (const auto& tv : *tit->second.asArray()) {
+                if (const auto* s = tv.asString()) {
+                    if (const ComponentCodec* codec = registry_->findByName(*s)) {
+                        if (codec->setFromPtr) {
+                            codec->setFromPtr(world, e, nullptr);
+                        } else {
+                            world.addTagRaw(e, codec->componentId);
+                        }
+                    }
+                }
+            }
+        }
+
+        if (auto cit = eObj.find("components"); cit != eObj.end() && cit->second.isObject()) {
+            for (const auto& [typeName, compVal] : *cit->second.asObject()) {
+                const ComponentCodec* codec = registry_->findByName(typeName);
+                if (codec == nullptr || codec->isTag || !codec->decodeJson) {
+                    continue;
+                }
+                Status st = codec->decodeJson(world, e, compVal, jOpts);
+                if (!st) {
+                    return st;
+                }
+            }
+        }
+    }
+
+    // Pass 3: restore relations
+    for (size_t i = 0; i < entArr.size(); ++i) {
+        const auto& eObj = *entArr[i].asObject();
+        const EntityId e = createdEntities[i];
+        if (auto rit = eObj.find("relations"); rit != eObj.end() && rit->second.isArray()) {
+            for (const auto& rv : *rit->second.asArray()) {
+                const auto* rObj = rv.asObject();
+                if (rObj == nullptr) {
+                    continue;
+                }
+                auto idIt = rObj->find("relationId");
+                auto tgtIt = rObj->find("targetPersistentId");
+                if (idIt == rObj->end() || tgtIt == rObj->end()) {
+                    continue;
+                }
+                auto rId = idIt->second.toUInt64();
+                auto rTgt = tgtIt->second.toUInt64();
+                if (!rId || !rTgt) {
+                    continue;
+                }
+                const EntityId target = remap.findEntity(rTgt.value());
+                if (target.isValid() && world.isAlive(target)) {
+                    world.addRelation(e, static_cast<RelationId>(rId.value()), target);
+                }
+            }
+        }
+    }
+
+    // Pass 4: remap EntityRef fields
+    for (size_t i = 0; i < entArr.size(); ++i) {
+        const auto& eObj = *entArr[i].asObject();
+        const EntityId e = createdEntities[i];
+        if (auto cit = eObj.find("components"); cit != eObj.end() && cit->second.isObject()) {
+            for (const auto& [typeName, _] : *cit->second.asObject()) {
+                if (const ComponentCodec* codec = registry_->findByName(typeName);
+                    codec != nullptr && codec->remapAfterLoad) {
+                    codec->remapAfterLoad(world, e, remap);
+                }
+            }
+        }
+    }
+
+    return Status::success();
+}
+
+} // namespace cyorbe

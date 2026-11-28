@@ -1,0 +1,345 @@
+cmake_minimum_required(VERSION 3.24)
+
+project(CyOrbe
+    VERSION 0.1.0
+    DESCRIPTION "Data-oriented C++20 Entity Component System and World Manager for Cyngine"
+    LANGUAGES CXX C
+)
+
+include(GNUInstallDirs)
+include(CMakePackageConfigHelpers)
+
+# ------------------------------------------------------------------------------
+# Build Options (validation opt-in, zero network downloads)
+# ------------------------------------------------------------------------------
+option(CYORBE_BUILD_CABI "Build CyOrbe::CAbi pure-C ABI target" ON)
+option(CYORBE_BUILD_TESTS "Build CyOrbe regression and contract tests" OFF)
+option(CYORBE_BUILD_MEASUREMENTS "Build CyOrbe benchmark suite" OFF)
+option(CYORBE_BUILD_EXAMPLES "Build CyOrbe example applications" OFF)
+option(CYORBE_SANITIZE_ADDRESS "Enable AddressSanitizer" OFF)
+option(CYORBE_SANITIZE_UNDEFINED "Enable UndefinedBehaviorSanitizer (Clang/GCC)" OFF)
+set(CYORBE_ENABLE_CYKIVE "AUTO" CACHE STRING "Enable CyOrbe::CyKive persistence target (AUTO|ON|OFF)")
+set_property(CACHE CYORBE_ENABLE_CYKIVE PROPERTY STRINGS AUTO ON OFF)
+
+# ------------------------------------------------------------------------------
+# Detect optional CyKive early so compiler options stay 100% consistent across all targets
+# ------------------------------------------------------------------------------
+set(CYORBE_WITH_CYKIVE OFF)
+if(NOT CYORBE_ENABLE_CYKIVE STREQUAL "OFF" AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/persistence/WorldSerializer.cpp")
+    if(CYORBE_ENABLE_CYKIVE STREQUAL "ON")
+        find_package(CyKive CONFIG REQUIRED)
+        set(CYORBE_WITH_CYKIVE ON)
+    else()
+        find_package(CyKive CONFIG QUIET)
+        if(CyKive_FOUND)
+            set(CYORBE_WITH_CYKIVE ON)
+        endif()
+    endif()
+endif()
+
+# ------------------------------------------------------------------------------
+# Compiler Flags Helper (strict warnings, NO /fp:fast, NO -ffast-math, NO -march=native)
+# ------------------------------------------------------------------------------
+function(cyorbe_apply_compile_options target_name)
+    if(MSVC)
+        target_compile_options(${target_name} PRIVATE
+            /W4
+            /permissive-
+            /Zc:__cplusplus
+            /fp:precise
+            /utf-8
+            /wd4324 # structure padded due to alignment specifier (expected for 64B alignas)
+        )
+        if(CYORBE_SANITIZE_ADDRESS)
+            target_compile_options(${target_name} PRIVATE /fsanitize=address /Zi)
+            if(CYORBE_WITH_CYKIVE)
+                # Match non-ASan installed CyKive static libraries on MSVC
+                target_compile_definitions(${target_name} PRIVATE
+                    _DISABLE_VECTOR_ANNOTATION
+                    _DISABLE_STRING_ANNOTATION
+                )
+            endif()
+        endif()
+    else()
+        target_compile_options(${target_name} PRIVATE
+            -Wall
+            -Wextra
+            -Wpedantic
+            -fno-fast-math
+        )
+        if(CYORBE_SANITIZE_ADDRESS)
+            target_compile_options(${target_name} PRIVATE -fsanitize=address -fno-omit-frame-pointer -g)
+            target_link_options(${target_name} PRIVATE -fsanitize=address)
+        endif()
+        if(CYORBE_SANITIZE_UNDEFINED)
+            target_compile_options(${target_name} PRIVATE -fsanitize=undefined -fno-omit-frame-pointer -g)
+            target_link_options(${target_name} PRIVATE -fsanitize=undefined)
+        endif()
+    endif()
+endfunction()
+
+# ------------------------------------------------------------------------------
+# CyOrbe::Core (100% standalone, zero external dependencies)
+# ------------------------------------------------------------------------------
+set(CYORBE_CORE_SOURCES
+    src/core/Version.cpp
+    src/core/Entity.cpp
+    src/core/Component.cpp
+    src/core/JobSystem.cpp
+    src/storage/Chunk.cpp
+    src/storage/Archetype.cpp
+    src/storage/Relations.cpp
+    src/query/QueryCache.cpp
+    src/query/Hierarchy.cpp
+    src/schedule/Observer.cpp
+    src/schedule/CommandBuffer.cpp
+    src/schedule/Scheduler.cpp
+    src/world/Prefab.cpp
+    src/world/SectorManager.cpp
+    src/world/World.cpp
+)
+
+add_library(CyOrbeCore STATIC ${CYORBE_CORE_SOURCES})
+add_library(CyOrbe::Core ALIAS CyOrbeCore)
+
+target_compile_features(CyOrbeCore PUBLIC cxx_std_20)
+set_target_properties(CyOrbeCore PROPERTIES
+    CXX_STANDARD 20
+    CXX_STANDARD_REQUIRED ON
+    CXX_EXTENSIONS OFF
+    EXPORT_NAME Core
+    OUTPUT_NAME cyorbe_core
+)
+
+target_include_directories(CyOrbeCore
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+)
+
+cyorbe_apply_compile_options(CyOrbeCore)
+
+if(NOT WIN32 AND NOT ANDROID)
+    find_package(Threads REQUIRED)
+    target_link_libraries(CyOrbeCore PUBLIC Threads::Threads)
+endif()
+
+# ------------------------------------------------------------------------------
+# CyOrbe::CAbi (pure C99/C11 ABI wrapper, opt-in, ON by default)
+# ------------------------------------------------------------------------------
+set(CYORBE_EXPORTED_TARGETS CyOrbeCore CyOrbe)
+
+if(CYORBE_BUILD_CABI)
+    add_library(CyOrbeCAbi STATIC src/c_api/cyorbe_c.cpp)
+    add_library(CyOrbe::CAbi ALIAS CyOrbeCAbi)
+
+    target_compile_features(CyOrbeCAbi PRIVATE cxx_std_20)
+    set_target_properties(CyOrbeCAbi PROPERTIES
+        CXX_STANDARD 20
+        CXX_STANDARD_REQUIRED ON
+        CXX_EXTENSIONS OFF
+        EXPORT_NAME CAbi
+        OUTPUT_NAME cyorbe_cabi
+    )
+
+    target_include_directories(CyOrbeCAbi
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+    )
+
+    target_link_libraries(CyOrbeCAbi PRIVATE CyOrbe::Core)
+    cyorbe_apply_compile_options(CyOrbeCAbi)
+    list(APPEND CYORBE_EXPORTED_TARGETS CyOrbeCAbi)
+endif()
+
+# ------------------------------------------------------------------------------
+# Optional CyOrbe::CyKive (only when CyKive is installed & persistence sources exist)
+# ------------------------------------------------------------------------------
+if(CYORBE_WITH_CYKIVE)
+    set(CYORBE_CYKIVE_SOURCES
+        src/persistence/WorldSerializer.cpp
+        src/persistence/PrefabAsset.cpp
+        src/persistence/SectorStreamer.cpp
+        src/persistence/Replication.cpp
+    )
+
+    add_library(CyOrbeCyKive STATIC ${CYORBE_CYKIVE_SOURCES})
+    add_library(CyOrbe::CyKive ALIAS CyOrbeCyKive)
+
+    target_compile_features(CyOrbeCyKive PUBLIC cxx_std_20)
+    set_target_properties(CyOrbeCyKive PROPERTIES
+        CXX_STANDARD 20
+        CXX_STANDARD_REQUIRED ON
+        CXX_EXTENSIONS OFF
+        EXPORT_NAME CyKive
+        OUTPUT_NAME cyorbe_cykive
+    )
+
+    target_include_directories(CyOrbeCyKive
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+    )
+
+    target_link_libraries(CyOrbeCyKive
+        PUBLIC
+            CyOrbe::Core
+            CyKive::CyKive
+    )
+
+    cyorbe_apply_compile_options(CyOrbeCyKive)
+    list(APPEND CYORBE_EXPORTED_TARGETS CyOrbeCyKive)
+endif()
+
+# ------------------------------------------------------------------------------
+# Umbrella Target: CyOrbe::CyOrbe
+# ------------------------------------------------------------------------------
+add_library(CyOrbe INTERFACE)
+add_library(CyOrbe::CyOrbe ALIAS CyOrbe)
+set_target_properties(CyOrbe PROPERTIES EXPORT_NAME CyOrbe)
+target_link_libraries(CyOrbe INTERFACE CyOrbe::Core)
+if(CYORBE_BUILD_CABI)
+    target_link_libraries(CyOrbe INTERFACE CyOrbe::CAbi)
+endif()
+if(CYORBE_WITH_CYKIVE)
+    target_link_libraries(CyOrbe INTERFACE CyOrbe::CyKive)
+endif()
+
+# ------------------------------------------------------------------------------
+# Tests (opt-in)
+# ------------------------------------------------------------------------------
+if(CYORBE_BUILD_TESTS)
+    enable_testing()
+
+    add_executable(CyOrbeContractsTests tests/Contracts.cpp)
+    target_link_libraries(CyOrbeContractsTests PRIVATE CyOrbe::CyOrbe)
+    cyorbe_apply_compile_options(CyOrbeContractsTests)
+    add_test(NAME CyOrbe.Contracts COMMAND CyOrbeContractsTests)
+
+    add_executable(CyOrbeArchetypeQueryTests tests/ArchetypeQueryRegression.cpp)
+    target_link_libraries(CyOrbeArchetypeQueryTests PRIVATE CyOrbe::Core)
+    cyorbe_apply_compile_options(CyOrbeArchetypeQueryTests)
+    add_test(NAME CyOrbe.ArchetypeQueryRegression COMMAND CyOrbeArchetypeQueryTests)
+
+    add_executable(CyOrbeRelationsPrefabTests tests/RelationsPrefabRegression.cpp)
+    target_link_libraries(CyOrbeRelationsPrefabTests PRIVATE CyOrbe::Core)
+    cyorbe_apply_compile_options(CyOrbeRelationsPrefabTests)
+    add_test(NAME CyOrbe.RelationsPrefabRegression COMMAND CyOrbeRelationsPrefabTests)
+
+    add_executable(CyOrbeSchedulerDeterminismTests tests/SchedulerDeterminismRegression.cpp)
+    target_link_libraries(CyOrbeSchedulerDeterminismTests PRIVATE CyOrbe::Core)
+    cyorbe_apply_compile_options(CyOrbeSchedulerDeterminismTests)
+    add_test(NAME CyOrbe.SchedulerDeterminismRegression COMMAND CyOrbeSchedulerDeterminismTests)
+
+    if(CYORBE_BUILD_CABI)
+        add_executable(CyOrbeCAbiTests tests/CAbiRegression.c)
+        target_link_libraries(CyOrbeCAbiTests PRIVATE CyOrbe::CAbi)
+        set_target_properties(CyOrbeCAbiTests PROPERTIES
+            C_STANDARD 11
+            C_STANDARD_REQUIRED ON
+            C_EXTENSIONS OFF
+        )
+        if(MSVC)
+            target_compile_options(CyOrbeCAbiTests PRIVATE /W4 /utf-8)
+            if(CYORBE_SANITIZE_ADDRESS)
+                target_compile_options(CyOrbeCAbiTests PRIVATE /fsanitize=address /Zi)
+            endif()
+        else()
+            target_compile_options(CyOrbeCAbiTests PRIVATE -Wall -Wextra -Wpedantic)
+            if(CYORBE_SANITIZE_ADDRESS)
+                target_compile_options(CyOrbeCAbiTests PRIVATE -fsanitize=address -fno-omit-frame-pointer -g)
+                target_link_options(CyOrbeCAbiTests PRIVATE -fsanitize=address)
+            endif()
+        endif()
+        add_test(NAME CyOrbe.CAbiRegression COMMAND CyOrbeCAbiTests)
+    endif()
+
+    if(CYORBE_WITH_CYKIVE)
+        add_executable(CyOrbeCyKivePersistenceTests tests/CyKivePersistenceRegression.cpp)
+        target_link_libraries(CyOrbeCyKivePersistenceTests PRIVATE CyOrbe::CyKive)
+        cyorbe_apply_compile_options(CyOrbeCyKivePersistenceTests)
+        add_test(NAME CyOrbe.CyKivePersistenceRegression COMMAND CyOrbeCyKivePersistenceTests)
+    endif()
+endif()
+
+# ------------------------------------------------------------------------------
+# Measurements / Benchmarks (opt-in)
+# ------------------------------------------------------------------------------
+if(CYORBE_BUILD_MEASUREMENTS)
+    add_executable(CyOrbeMeasurements tests/Measurements.cpp)
+    target_link_libraries(CyOrbeMeasurements PRIVATE CyOrbe::Core)
+    if(CYORBE_WITH_CYKIVE)
+        target_link_libraries(CyOrbeMeasurements PRIVATE CyOrbe::CyKive)
+        target_compile_definitions(CyOrbeMeasurements PRIVATE CYORBE_HAS_CYKIVE=1)
+    endif()
+    cyorbe_apply_compile_options(CyOrbeMeasurements)
+endif()
+
+# ------------------------------------------------------------------------------
+# Examples (opt-in)
+# ------------------------------------------------------------------------------
+if(CYORBE_BUILD_EXAMPLES)
+    add_executable(CyOrbeExampleBasic examples/BasicArchetypeAndQueries.cpp)
+    target_link_libraries(CyOrbeExampleBasic PRIVATE CyOrbe::Core)
+    cyorbe_apply_compile_options(CyOrbeExampleBasic)
+
+    add_executable(CyOrbeExampleScheduler examples/ParallelSchedulerAndHierarchy.cpp)
+    target_link_libraries(CyOrbeExampleScheduler PRIVATE CyOrbe::Core)
+    cyorbe_apply_compile_options(CyOrbeExampleScheduler)
+
+    add_executable(CyOrbeExamplePrefabs examples/PrefabsAndSectorStreaming.cpp)
+    target_link_libraries(CyOrbeExamplePrefabs PRIVATE CyOrbe::Core)
+    cyorbe_apply_compile_options(CyOrbeExamplePrefabs)
+
+    if(CYORBE_BUILD_CABI)
+        add_executable(CyOrbeExampleCAbi examples/CAbiScriptingHost.cpp)
+        target_link_libraries(CyOrbeExampleCAbi PRIVATE CyOrbe::CAbi)
+        cyorbe_apply_compile_options(CyOrbeExampleCAbi)
+    endif()
+endif()
+
+# ------------------------------------------------------------------------------
+# Install & Package Export
+# ------------------------------------------------------------------------------
+install(TARGETS ${CYORBE_EXPORTED_TARGETS}
+    EXPORT CyOrbeTargets
+    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+)
+
+install(DIRECTORY include/cyorbe
+    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+)
+
+install(EXPORT CyOrbeTargets
+    FILE CyOrbeTargets.cmake
+    NAMESPACE CyOrbe::
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/CyOrbe
+)
+
+configure_package_config_file(
+    cmake/CyOrbeConfig.cmake.in
+    "${CMAKE_CURRENT_BINARY_DIR}/CyOrbeConfig.cmake"
+    INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/CyOrbe
+)
+
+write_basic_package_version_file(
+    "${CMAKE_CURRENT_BINARY_DIR}/CyOrbeConfigVersion.cmake"
+    VERSION ${PROJECT_VERSION}
+    COMPATIBILITY SameMajorVersion
+)
+
+install(FILES
+    "${CMAKE_CURRENT_BINARY_DIR}/CyOrbeConfig.cmake"
+    "${CMAKE_CURRENT_BINARY_DIR}/CyOrbeConfigVersion.cmake"
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/CyOrbe
+)
+
+# Ship the complete offline reader without its authoring workspace.
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Documentation/Documentation.html")
+    install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/Documentation/"
+        DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/doc/CyOrbe/Documentation"
+    )
+endif()
