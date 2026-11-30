@@ -36,7 +36,7 @@ CyOrbe now builds on **CySkalyr 0.6** (maths) and **CySokl 0.2** (foundation): t
 
 ### Build
 
-- `find_package(CySkalyr 0.6 CONFIG REQUIRED)` (validated with 0.6.0 and 0.7.0, which give the same results); `CyOrbe::Core` links `CySkalyr::CySkalyr` publicly and the package calls `find_dependency(CySkalyr 0.6)`. `CyOrbe::CyKive` requires `CyKive 0.3` (`find_dependency(CyKive 0.3)`).
+- `find_package(CySkalyr 0.6 CONFIG REQUIRED)` (validated with 0.6.0, 0.7.0 and 0.8.0, which give the same results); `CyOrbe::Core` links `CySkalyr::CySkalyr` publicly and the package calls `find_dependency(CySkalyr 0.6)`. `CyOrbe::CyKive` requires `CyKive 0.3` (`find_dependency(CyKive 0.3)`).
 - New preset `shared` (shared CySkalyr and CySokl). The `debug` and `asan` presets build CySokl and CySkalyr from their committed `HEAD`, out of their trees, into `build/deps/` (`scripts/deps.py`), because the installed packages are Release only. With MSVC, every ASan build turns the STL container annotations off, with or without CyKive.
 - New tests: `CyOrbe.CySkalyrLink` (linked versions, strict floating-point environment), `CyOrbe.FormatVersionRegression` and `CyOrbe.FormatBytesRegression` (the bytes of every format against `tests/data/format-v2`).
 

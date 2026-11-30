@@ -20,7 +20,7 @@ Recorded on 2026-11-30 with:
 | Library | Version | Commit |
 | --- | --- | --- |
 | **CyKive** | **0.3.0**, with its CySkalyr adapter (`CyKive::CySkalyr`, `cykive/reflect/CySkalyrAdapters.h`) | `961880d` |
-| CySkalyr | 0.7.0 (0.6.0 gives the same bytes) | `f8c373b` |
+| CySkalyr | 0.7.0 (0.6.0 and 0.8.0 give the same bytes) | `f8c373b` |
 | CySokl | 0.2.0 | `6893421` |
 
 CyOrbe requires CyKive 0.3 or later: the delta encoding of CyKive 0.1 gave other bytes for the
@@ -30,4 +30,5 @@ three delta-coded files (`overrides.bin` 164 bytes, `replication-full.bin` 1239,
 `CySkalyr.DQuat`, `CySkalyr.SectorCoord`, version 1).
 
 Verified identical on: Windows x64 (MSVC 19.40: `release`, `asan`, `shared`), Linux x64 (GCC 13.3 and
-Clang 18.1, static; GCC shared) and Android arm64-v8a (NDK 27.2, Meta Quest 3, Android 14).
+Clang 18.1, static; GCC shared) and Android arm64-v8a (NDK 27.2, Meta Quest 3, Android 14), with CySkalyr 0.7.0 and again with 0.8.0
+(`a54eb5f`).

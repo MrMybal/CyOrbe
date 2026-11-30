@@ -1,6 +1,6 @@
 # CyOrbe Validation & Benchmarks
 
-Results of CyOrbe **0.2.0** (CySkalyr 0.7.0, CySokl 0.2.0, CyKive 0.3.0). The figures of 0.1.0 are kept in the git history of this file.
+Results of CyOrbe **0.2.0** (CySkalyr 0.8.0, CySokl 0.2.0, CyKive 0.3.0; CySkalyr 0.6.0 and 0.7.0 give the same results). The figures of 0.1.0 are kept in the git history of this file.
 
 ## 1. Automated Validation Matrix
 
@@ -65,4 +65,4 @@ The shared Linux build finds `libcyskalyr.so` and `libcysokl.so` without `LD_LIB
 
 ¹ Measured again once `CyOrbe::CyKive` was built against CyKive 0.3.0 (0.1.0 keeps the CyKive 0.1 it was built with), 12 alternated runs. Against CyKive 0.1, 0.2.0 sent `6,207 B -> 171 B` (6 bytes of packet header more than 0.1.0); CyKive 0.3's delta encoding brings the packets to `4,309 B -> 124 B` and halves the snapshot time.
 
-A focused benchmark of the two maths loops (10 runs of 30 repetitions, alternated) puts transform propagation at parity (ratio 1.00 to 1.02) and `SectorManager::syncEntitySectors` 2 to 6 % slower: `cyskalyr::sectorOf` uses a portable, deterministic `floor` and defines the NaN and out-of-range cases (about 25 ns per point against 18 ns for the undefined `static_cast` of 0.1.0). Timings depend on hardware, load and build settings; they are not latency guarantees.
+A focused benchmark of the two maths loops (10 runs of 30 repetitions, alternated) puts transform propagation at parity (ratio 1.00 to 1.02). With CySkalyr 0.6, `SectorManager::syncEntitySectors` was 2 to 6 % slower (`cyskalyr::sectorOf` took about 25 ns per point against 18 ns for the undefined `static_cast` of 0.1.0). CySkalyr 0.7.0 (and 0.8.0) makes `sectorOf` 2.3 to 2.6 times faster than the formula of 0.1.0 (about 6 to 8 ns per point against 15 to 19 ns, three runs of 40 repetitions over 1M points), with the same results, and `syncEntitySectors` as a whole is at parity: the fastest of 10 alternated runs of 30 repetitions is 24.88 ms for both (measured while other programs loaded the machine, so the medians are noisy). Timings depend on hardware, load and build settings; they are not latency guarantees.
