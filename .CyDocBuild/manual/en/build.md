@@ -43,9 +43,9 @@ Static or shared CySkalyr is decided by the package found on `CMAKE_PREFIX_PATH`
 
 ## Enable persistence {#cykive}
 
-**`CyOrbe::CyKive` is frozen** until CyKive ships its CySkalyr adapter: the `cykive::TypeSchema` of `cyskalyr::DVec3` (`"CySkalyr.DVec3"`: 1 x, 2 y, 3 z), `cyskalyr::DQuat` (`"CySkalyr.DQuat"`: 1 x, 2 y, 3 z, 4 w, `w` = 1.0 by default) and `cyskalyr::SectorCoord` (`"CySkalyr.SectorCoord"`: 1 x, 2 y, 3 z), all version 1, shared by every Cyngine library. Its sources stay in the repository and are not compiled. CMake lifts the freeze by itself once the installed CyKive exports the target `CyKive::CySkalyr` (CyKive built with `CYKIVE_WITH_CYSKALYR`, header `cykive/reflect/CySkalyrAdapters.h`) and a trial compilation confirms the canonical form; `CyOrbe.FormatBytesRegression` then compares every format with the bytes recorded before the freeze (`tests/data/format-v2`). Until then `-DCYORBE_ENABLE_CYKIVE=ON` stops with that explanation, and `AUTO` builds Core and CAbi only.
+`CyOrbe::CyKive` requires **CyKive 0.3 or later, built with its CySkalyr adapter** (`CYKIVE_WITH_CYSKALYR=ON`: target `CyKive::CySkalyr`, header `cykive/reflect/CySkalyrAdapters.h`). That header holds the only `cykive::TypeSchema` of the CySkalyr types (`CySkalyr.DVec3`, `CySkalyr.DQuat`, `CySkalyr.SectorCoord`, version 1): CyOrbe never specialises one itself. CMake checks the target and the canonical form by a trial compilation; without them `-DCYORBE_ENABLE_CYKIVE=ON` stops with the reason and `AUTO` warns and builds Core and CAbi only. `CyOrbe.FormatBytesRegression` compares every format with `tests/data/format-v2` (recorded with CyKive 0.3.0, the same bytes on Windows, Linux and Android).
 
-Once the adapter is available, install a compatible CyKive package first. With the sibling layout used in the examples:
+Install CyKive 0.3 or later, built with `-DCYKIVE_WITH_CYSKALYR=ON`, first. With the sibling layout used in the examples:
 
 ```sh
 cmake --preset release -DCYORBE_ENABLE_CYKIVE=ON "-DCMAKE_PREFIX_PATH=<abs>/CySkalyr/build/install;<abs>/CySokl/build/install;../CyKive/build/install"
@@ -58,7 +58,7 @@ cmake --install build/release --prefix build/install
 
 ## Helpers and other targets {#helpers}
 
-`python scripts/build.py --preset release --install --install-prefix build/install` configures, builds and installs. It passes the CySkalyr and CySokl packages of the sibling checkouts (`../CySkalyr`, `../CySokl`) for the chosen preset; `--cykive-prefix` enables persistence (frozen for now, see [above](doc:build#cykive)). On Windows it can load the Visual Studio environment when CMake is absent from `PATH`. `python scripts/validate.py` builds and tests the `debug`, `release`, `asan` and `shared` presets.
+`python scripts/build.py --preset release --install --install-prefix build/install` configures, builds and installs. It passes the CySkalyr and CySokl packages of the sibling checkouts (`../CySkalyr`, `../CySokl`) for the chosen preset; `--cykive-prefix` enables persistence. On Windows it can load the Visual Studio environment when CMake is absent from `PATH`. `python scripts/validate.py --cykive-prefix ../CyKive/build/install` builds and tests the `debug`, `release`, `asan` and `shared` presets.
 
 The installed CySkalyr and CySokl packages contain the Release configuration only. MSVC's Debug runtime cannot link them, and AddressSanitizer wants instrumented libraries: for the `debug` and `asan` presets, `scripts/deps.py` builds both from the committed `HEAD` of the sibling checkouts (uncommitted work is ignored), out of their trees, into `build/deps/` of this repository (nothing is written in their checkouts).
 

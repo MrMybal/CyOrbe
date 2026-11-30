@@ -2,13 +2,16 @@
 // JSON, prefab asset, prefab override patch, replication packets) for one fixed scene, compared
 // with the references in tests/data/format-v2/.
 //
-// The references were recorded on 2026-11-30, before CyOrbe::CyKive was frozen, with CyOrbe's own
-// canonical schemas of cyskalyr::DVec3 / DQuat / SectorCoord. When CyKive's CySkalyr adapter
-// replaces them, this test proves that the formats did not move. Never re-record them silently:
+// The references were recorded on 2026-11-30 with CyKive 0.3.0 and its CySkalyr adapter
+// (provenance in tests/data/format-v2/README.md); they are the same bytes on Windows, Linux and
+// Android. Never re-record them silently:
 //   CyOrbeFormatBytesTests --record <directory>   writes the files (only on an explicit decision).
 #include "cyorbe/persistence/PrefabAsset.h"
 #include "cyorbe/persistence/Replication.h"
 #include "cyorbe/persistence/WorldSerializer.h"
+
+#include <cykive/core/Version.h>
+#include <cyskalyr/core/Version.h>
 
 #include <cstdint>
 #include <cstdio>
@@ -23,6 +26,10 @@
 #ifndef CYORBE_FORMAT_DATA_DIR
 #error "CYORBE_FORMAT_DATA_DIR must name the directory of the reference bytes"
 #endif
+
+// The delta encoding of CyKive 0.1 gave other bytes for the patch and the replication packets.
+static_assert(cykive::kVersionMajor == 0 && cykive::kVersionMinor >= 3,
+              "CyOrbe's formats require CyKive 0.3 or later (tests/data/format-v2/README.md)");
 
 namespace {
 
@@ -107,6 +114,10 @@ std::vector<uint8_t> readFile(const std::string& path, bool& found) {
 
 int main(int argc, char** argv) {
     int failures = 0;
+    std::printf("  CyKive %u.%u.%u, CySkalyr %u.%u.%u (references: CyKive 0.3.0, CySkalyr 0.7.0)\n",
+                cykive::kVersionMajor, cykive::kVersionMinor, cykive::kVersionPatch,
+                static_cast<unsigned>(cyskalyr::kCySkalyrVersion.major), static_cast<unsigned>(cyskalyr::kCySkalyrVersion.minor),
+                static_cast<unsigned>(cyskalyr::kCySkalyrVersion.patch));
     const std::vector<Output> outputs = produce(failures);
 
     if (argc == 3 && std::strcmp(argv[1], "--record") == 0) {
@@ -143,6 +154,6 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "CyOrbe.FormatBytesRegression FAILED with %d error(s).\n", failures);
         return EXIT_FAILURE;
     }
-    std::printf("CyOrbe.FormatBytesRegression PASSED (bytes identical to the references recorded before the freeze).\n");
+    std::printf("CyOrbe.FormatBytesRegression PASSED (bytes identical to tests/data/format-v2).\n");
     return EXIT_SUCCESS;
 }

@@ -36,14 +36,14 @@ CyOrbe now builds on **CySkalyr 0.6** (maths) and **CySokl 0.2** (foundation): t
 
 ### Build
 
-- `find_package(CySkalyr 0.6 CONFIG REQUIRED)`; `CyOrbe::Core` links `CySkalyr::CySkalyr` publicly and the package calls `find_dependency(CySkalyr 0.6)`.
+- `find_package(CySkalyr 0.6 CONFIG REQUIRED)` (validated with 0.6.0 and 0.7.0, which give the same results); `CyOrbe::Core` links `CySkalyr::CySkalyr` publicly and the package calls `find_dependency(CySkalyr 0.6)`. `CyOrbe::CyKive` requires `CyKive 0.3` (`find_dependency(CyKive 0.3)`).
 - New preset `shared` (shared CySkalyr and CySokl). The `debug` and `asan` presets build CySokl and CySkalyr from their committed `HEAD`, out of their trees, into `build/deps/` (`scripts/deps.py`), because the installed packages are Release only. With MSVC, every ASan build turns the STL container annotations off, with or without CyKive.
 - New tests: `CyOrbe.CySkalyrLink` (linked versions, strict floating-point environment), `CyOrbe.FormatVersionRegression` and `CyOrbe.FormatBytesRegression` (the bytes of every format against `tests/data/format-v2`).
 
 ### Limitations
 
-- Those of 0.1.0 below. The locally exercised configuration is still Windows x64 with MSVC; Android ARM64 is cross-compiled but its tests are not run.
-- **`CyOrbe::CyKive` is frozen** until CyKive ships its CySkalyr adapter: the `cykive::TypeSchema` of `cyskalyr::DVec3` (`"CySkalyr.DVec3"`: 1 x, 2 y, 3 z), `cyskalyr::DQuat` (`"CySkalyr.DQuat"`: 1 x, 2 y, 3 z, 4 w, `w` = 1.0 by default) and `cyskalyr::SectorCoord` (`"CySkalyr.SectorCoord"`: 1 x, 2 y, 3 z), all version 1, shared by every Cyngine library. Its sources stay in the repository and are not compiled. CMake lifts the freeze by itself once the installed CyKive exports the target `CyKive::CySkalyr` (CyKive built with `CYKIVE_WITH_CYSKALYR`, header `cykive/reflect/CySkalyrAdapters.h`) and a trial compilation confirms the canonical form; `CyOrbe.FormatBytesRegression` then compares every format with the bytes recorded before the freeze (`tests/data/format-v2`). Until then `-DCYORBE_ENABLE_CYKIVE=ON` stops with that explanation, and `AUTO` builds Core and CAbi only.
+- Those of 0.1.0 below, apart from the platforms. Validated on Windows x64 (MSVC 19.40: `debug`, `release`, `asan`, `shared`), Linux x64 (GCC 13.3 and Clang 18.1, static and shared, through WSL) and Android arm64-v8a (NDK 27.2: the tests run on a Meta Quest 3). macOS has never been built.
+- `CyOrbe::CyKive` requires **CyKive 0.3 or later, built with its CySkalyr adapter** (`CYKIVE_WITH_CYSKALYR=ON`: target `CyKive::CySkalyr`, header `cykive/reflect/CySkalyrAdapters.h`). That header holds the only `cykive::TypeSchema` of the CySkalyr types (`CySkalyr.DVec3`, `CySkalyr.DQuat`, `CySkalyr.SectorCoord`, version 1): CyOrbe never specialises one itself. CMake checks the target and the canonical form by a trial compilation; without them `-DCYORBE_ENABLE_CYKIVE=ON` stops with the reason and `AUTO` warns and builds Core and CAbi only. `CyOrbe.FormatBytesRegression` compares every format with `tests/data/format-v2` (recorded with CyKive 0.3.0, the same bytes on Windows, Linux and Android).
 
 ## 0.1.0
 

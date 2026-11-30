@@ -30,7 +30,7 @@ Les entités identifient les objets ; les composants contiennent leurs données.
 | --- | --- | --- |
 | `CyOrbe::Core` | Entités, stockage, requêtes, hiérarchie, ordonnanceur et secteurs en mémoire | Bibliothèque standard C++, CySkalyr 0.6 et CySokl 0.2 |
 | `CyOrbe::CAbi` | Interface C pour les bindings fournis par l'application | Core |
-| `CyOrbe::CyKive` | Persistance, streaming, instantanés et rollback (gelée jusqu'à l'adaptateur CySkalyr de CyKive) | Core et un paquet CyKive installé avec son adaptateur CySkalyr |
+| `CyOrbe::CyKive` | Persistance, streaming, instantanés et rollback | Core et CyKive 0.3+ avec son adaptateur CySkalyr |
 | `CyOrbe::CyOrbe` | Cible regroupant les modules | Toutes les cibles activées à la compilation |
 
 ## Utiliser ce manuel {#navigation}

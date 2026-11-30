@@ -9,7 +9,8 @@ set(CYORBE_HAS_CYKIVE @CYORBE_WITH_CYKIVE@)
 find_dependency(CySkalyr 0.6 CONFIG)
 
 if(CYORBE_HAS_CYKIVE)
-    find_dependency(CyKive CONFIG REQUIRED)
+    # CyKive 0.3 or later, with its CySkalyr adapter (CyKive::CySkalyr).
+    find_dependency(CyKive 0.3 CONFIG REQUIRED)
 endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/CyOrbeTargets.cmake")

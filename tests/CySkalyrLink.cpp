@@ -38,8 +38,9 @@ void testLinkedVersions() {
     CHECK(cyskalyr::linkedVersion() == cyskalyr::kCySkalyrVersion);
     CHECK(cysokl::linkedVersion() == cysokl::kCySoklVersion);
     CHECK(cyskalyr::builtAgainstCySoklVersion() == cysokl::linkedVersion());
-    // The minor version CyOrbe was ported to (0.x: every minor may change results).
-    CHECK(cyskalyr::kCySkalyrVersion.major == 0 && cyskalyr::kCySkalyrVersion.minor == 6);
+    // At least the version CyOrbe was ported to, as find_package(CySkalyr 0.6) requires. A later 0.x
+    // minor may change results: CyOrbe.FormatBytesRegression and the fingerprints catch it.
+    CHECK(cyskalyr::kCySkalyrVersion.major == 0 && cyskalyr::kCySkalyrVersion.minor >= 6);
 }
 
 void testFloatEnvironment() {

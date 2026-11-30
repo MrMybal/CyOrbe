@@ -36,7 +36,7 @@ Conventions are those of every Cyngine library: **+X forward, +Y right, +Z up, l
 - **Queries:** `Read<T>`, `Write<T>`, inclusion/exclusion filters, chunk iteration, parallel chunk iteration and chunk-level `Changed<T>` filters.
 - **World structure:** built-in relations, f64 transforms (`cyskalyr::DTransform`), hierarchical prefabs, instance overrides, observers and in-memory sectors (`cyskalyr::SectorCoord`, cubes of 655.36 m by default).
 - **Scheduling:** six ordered phases, declared read/write conflicts and canonical command-buffer playback.
-- **Optional persistence:** binary `.cykive` and JSON serialization (format version 2), registered schema migrations, prefab patches, asynchronous sector loading, delta snapshots and rollback history. Data of CyOrbe 0.1 is refused with a clear message. *Frozen until CyKive ships its CySkalyr adapter (see [VERSION.md](VERSION.md)).*
+- **Optional persistence:** binary `.cykive` and JSON serialization (format version 2), registered schema migrations, prefab patches, asynchronous sector loading, delta snapshots and rollback history. Data of CyOrbe 0.1 is refused with a clear message. Requires CyKive 0.3 or later with its CySkalyr adapter.
 - **Manual:** English and French documentation generated with CyDoc **0.2.0**, readable from local files.
 
 ---
@@ -66,12 +66,12 @@ On Windows, run CMake in a Visual Studio developer terminal. The Python helpers 
 
 ```sh
 python scripts/build.py --preset release --install --install-prefix build/install
-python scripts/validate.py                                           # debug, release, asan, shared
+python scripts/validate.py --cykive-prefix ../CyKive/build/install   # debug, release, asan, shared
 ```
 
 The `shared` preset links the shared CySkalyr and CySokl. The installed packages of CySkalyr and CySokl are Release only: for the `debug` and `asan` presets, `scripts/deps.py` builds both from their committed `HEAD` (exported with `git archive`, uncommitted work is ignored), out of their trees, into `build/deps/` (nothing is written in their checkouts). One process must use a single copy of CySkalyr and CySokl: never mix a static and a shared one.
 
-**`CyOrbe::CyKive` is frozen** until CyKive ships its CySkalyr adapter: the `cykive::TypeSchema` of `cyskalyr::DVec3` (`"CySkalyr.DVec3"`: 1 x, 2 y, 3 z), `cyskalyr::DQuat` (`"CySkalyr.DQuat"`: 1 x, 2 y, 3 z, 4 w, `w` = 1.0 by default) and `cyskalyr::SectorCoord` (`"CySkalyr.SectorCoord"`: 1 x, 2 y, 3 z), all version 1, shared by every Cyngine library. Its sources stay in the repository and are not compiled. CMake lifts the freeze by itself once the installed CyKive exports the target `CyKive::CySkalyr` (CyKive built with `CYKIVE_WITH_CYSKALYR`, header `cykive/reflect/CySkalyrAdapters.h`) and a trial compilation confirms the canonical form; `CyOrbe.FormatBytesRegression` then compares every format with the bytes recorded before the freeze (`tests/data/format-v2`). Until then `-DCYORBE_ENABLE_CYKIVE=ON` stops with that explanation, and `AUTO` builds Core and CAbi only. Once it is available, install [CyKive](https://github.com/MrMybal/CyKive), then configure with `-DCYORBE_ENABLE_CYKIVE=ON` and add `../CyKive/build/install` to `CMAKE_PREFIX_PATH`. CMake downloads no dependencies during configuration. Python is only needed for the helper scripts; Node.js 22+ and CyDoc 0.2.0 are only needed to regenerate the manual.
+To enable persistence, install [CyKive](https://github.com/MrMybal/CyKive) 0.3 or later with `-DCYKIVE_WITH_CYSKALYR=ON`, then configure with `-DCYORBE_ENABLE_CYKIVE=ON` and add `../CyKive/build/install` to `CMAKE_PREFIX_PATH`. `CyOrbe::CyKive` requires **CyKive 0.3 or later, built with its CySkalyr adapter** (`CYKIVE_WITH_CYSKALYR=ON`: target `CyKive::CySkalyr`, header `cykive/reflect/CySkalyrAdapters.h`). That header holds the only `cykive::TypeSchema` of the CySkalyr types (`CySkalyr.DVec3`, `CySkalyr.DQuat`, `CySkalyr.SectorCoord`, version 1): CyOrbe never specialises one itself. CMake checks the target and the canonical form by a trial compilation; without them `-DCYORBE_ENABLE_CYKIVE=ON` stops with the reason and `AUTO` warns and builds Core and CAbi only. `CyOrbe.FormatBytesRegression` compares every format with `tests/data/format-v2` (recorded with CyKive 0.3.0, the same bytes on Windows, Linux and Android). CMake downloads no dependencies during configuration. Python is only needed for the helper scripts; Node.js 22+ and CyDoc 0.2.0 are only needed to regenerate the manual.
 
 ```cmake
 find_package(CyOrbe 0.2 CONFIG REQUIRED)   # finds CySkalyr 0.6 and CySokl 0.2

@@ -30,7 +30,7 @@ Entities identify objects; components contain their data. Entities with the same
 | --- | --- | --- |
 | `CyOrbe::Core` | Entities, storage, queries, hierarchy, scheduler and in-memory sectors | C++ standard library, CySkalyr 0.6 and CySokl 0.2 |
 | `CyOrbe::CAbi` | C-facing interface for application-provided bindings | Core |
-| `CyOrbe::CyKive` | Persistence, streaming, snapshots and rollback (frozen until CyKive ships its CySkalyr adapter) | Core and an installed CyKive package with its CySkalyr adapter |
+| `CyOrbe::CyKive` | Persistence, streaming, snapshots and rollback | Core and CyKive 0.3+ with its CySkalyr adapter |
 | `CyOrbe::CyOrbe` | Umbrella target | All targets enabled in the build |
 
 ## Use this manual {#navigation}

@@ -6,7 +6,7 @@
 - **Exported Targets**:
   - `CyOrbe::Core` — C++20 static library (`cyorbe_core.lib`); links `CySkalyr::CySkalyr` publicly (which brings `CySokl::CySokl`, C++20 and `-ffp-contract=off` for GCC / Clang)
   - `CyOrbe::CAbi` — pure C99/C11 ABI static library (`cyorbe_cabi.lib`)
-  - `CyOrbe::CyKive` — **frozen until CyKive ships its CySkalyr adapter** (see [VERSION.md](../VERSION.md)); persistence, migrations, Prefab `DeltaCodec` overrides, async LWC `SectorStreamer`, bit-packed `NetworkReplicator` & `RollbackBuffer` (`cyorbe_cykive.lib`, links `CyKive::CyKive`)
+  - `CyOrbe::CyKive` — requires CyKive 0.3+ built with its CySkalyr adapter (`CyKive::CySkalyr`, see [VERSION.md](../VERSION.md)); persistence, migrations, Prefab `DeltaCodec` overrides, async LWC `SectorStreamer`, bit-packed `NetworkReplicator` & `RollbackBuffer` (`cyorbe_cykive.lib`, links `CyKive::CyKive`)
   - `CyOrbe::CyOrbe` — umbrella target linking `Core` + `CAbi` (+ `CyKive` when enabled)
 
 ## 2. Consuming via CMake (`find_package`)

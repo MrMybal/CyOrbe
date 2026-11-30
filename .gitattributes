@@ -9,3 +9,4 @@
 
 # Byte-exact references of the CyOrbe formats (never convert line endings)
 tests/data/** binary
+tests/data/**/*.md text eol=lf diff merge
