@@ -8,19 +8,19 @@ struct Health {
 
 int main() {
     cyorbe::World world;
-    cyorbe::SectorManager sectors(1024.0);
+    cyorbe::SectorManager sectors; // CySkalyr's default sector: 65536 cm (655.36 m)
 
     // Define a Prefab template
     auto shipPrefab = world.createPrefab();
     world.add<Health>(shipPrefab, 500);
-    world.add<cyorbe::WorldTransform>(shipPrefab, cyorbe::Double3{0.0, 0.0, 0.0});
+    world.add<cyorbe::WorldTransform>(shipPrefab, cyskalyr::DTransform::fromTranslation(cyskalyr::DVec3{0.0, 0.0, 0.0}));
 
     // Instantiate into two LWC sectors
     auto shipA = world.instantiatePrefab(shipPrefab);
     auto shipB = world.instantiatePrefab(shipPrefab);
 
-    world.getMut<cyorbe::WorldTransform>(shipA)->position = cyorbe::Double3{500.0, 0.0, 0.0};
-    world.getMut<cyorbe::WorldTransform>(shipB)->position = cyorbe::Double3{50000.0, 0.0, -2500.0};
+    world.getMut<cyorbe::WorldTransform>(shipA)->translation = cyskalyr::DVec3{500.0, 0.0, 0.0};
+    world.getMut<cyorbe::WorldTransform>(shipB)->translation = cyskalyr::DVec3{50000.0, 0.0, -2500.0};
 
     // Local override on shipA only
     world.set<Health>(shipA, Health{250});

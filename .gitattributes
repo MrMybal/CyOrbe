@@ -6,3 +6,6 @@
 *.html text eol=lf
 *.js text eol=lf
 *.css text eol=lf
+
+# Byte-exact references of the CyOrbe formats (never convert line endings)
+tests/data/** binary

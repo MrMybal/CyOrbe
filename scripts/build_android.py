@@ -8,7 +8,16 @@ import os
 import sys
 from pathlib import Path
 
+import deps
 from build import ROOT, run_cmd
+
+
+def package_dir(prefix: Path, package: str) -> Path:
+    """<package>Config.cmake directory: the NDK toolchain restricts find_package to the sysroot."""
+    config = next(prefix.rglob(f"{package}Config.cmake"), None)
+    if config is None:
+        raise SystemExit(f"error: no {package} package in {prefix}")
+    return config.parent
 
 
 def main() -> int:
@@ -16,6 +25,10 @@ def main() -> int:
     parser.add_argument("--ndk", type=str, default=os.environ.get("ANDROID_NDK_HOME"), help="Path to Android NDK")
     parser.add_argument("--build-type", default="Release", choices=["Debug", "Release", "RelWithDebInfo"])
     parser.add_argument("--api-level", default="android-26")
+    parser.add_argument("--cyskalyr-prefix", type=str, default=None,
+                        help="CySkalyr Android package (default: ../CySkalyr/build/install-android-arm64-v8a)")
+    parser.add_argument("--cysokl-prefix", type=str, default=None,
+                        help="CySokl Android package (default: ../CySokl/build/install-android-arm64-v8a)")
     args = parser.parse_args()
 
     if not args.ndk:
@@ -25,6 +38,16 @@ def main() -> int:
     build_dir = ROOT / "build" / "android-arm64"
     install_dir = ROOT / "build" / "install" / "android-arm64"
     toolchain = ROOT / "cmake" / "toolchains" / "android-arm64.cmake"
+
+    hint = "Build it with the package's own scripts/build_android.py."
+    cyskalyr = deps.require_version(
+        Path(args.cyskalyr_prefix).resolve() if args.cyskalyr_prefix
+        else deps.source_dir("CySkalyr") / "build" / "install-android-arm64-v8a",
+        "CySkalyr", deps.REQUIRED_CYSKALYR, hint)
+    cysokl = deps.require_version(
+        Path(args.cysokl_prefix).resolve() if args.cysokl_prefix
+        else deps.source_dir("CySokl") / "build" / "install-android-arm64-v8a",
+        "CySokl", deps.REQUIRED_CYSOKL, hint)
 
     run_cmd([
         "cmake",
@@ -39,6 +62,8 @@ def main() -> int:
         "-DCYORBE_BUILD_EXAMPLES=OFF",
         "-DCYORBE_BUILD_MEASUREMENTS=OFF",
         f"-DCMAKE_INSTALL_PREFIX={install_dir}",
+        f"-DCySkalyr_DIR={package_dir(cyskalyr, 'CySkalyr').as_posix()}",
+        f"-DCySokl_DIR={package_dir(cysokl, 'CySokl').as_posix()}",
     ])
     run_cmd(["cmake", "--build", str(build_dir)])
     run_cmd(["cmake", "--install", str(build_dir)])

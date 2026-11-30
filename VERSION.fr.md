@@ -1,12 +1,57 @@
-# CyOrbe 0.1.0
+# CyOrbe — historique des versions
 
 [English](VERSION.md) · [README](README.fr.md)
 
-## Distribution
+La version est définie dans `include/cyorbe/core/Version.h`, `src/core/Version.cpp` et `CMakeLists.txt`. Tant que la version majeure vaut 0, chaque version mineure peut changer l'API, l'ABI et les formats de données.
+
+## 0.2.0 — CySkalyr, les maths communes de Cyngine
+
+CyOrbe s'appuie désormais sur **CySkalyr 0.6** (maths) et **CySokl 0.2** (socle) : mêmes types, mêmes conventions et mêmes résultats, au bit près, que les autres bibliothèques Cyngine. Cette version casse l'API et les formats de données de la 0.1.0.
+
+### Conventions
+
+- Un seul repère pour tout Cyngine : **+X avant, +Y droite, +Z haut, main gauche, 1 unité = 1 cm** (celui d'Unreal). Positions, tailles de secteurs et vitesses sont en centimètres.
+- Quaternions `(x, y, z, w)`, produit de Hamilton, `a * b` applique `b` d'abord ; `monde = parent * local` ; une transformation applique l'échelle, puis la rotation, puis la translation.
+- Les transformations de monde sont en f64 (`cyskalyr::DTransform`). Chaque résultat est le même sur toutes les machines : ni fast-math ni contraction FMA (`CySkalyr::CySkalyr` transmet `-ffp-contract=off` à GCC et Clang).
+
+### Changements d'API
+
+- Supprimés, sans alias : `cyorbe::Double3` (utiliser `cyskalyr::DVec3`), `cyorbe::Quat` (`cyskalyr::DQuat`), `cyorbe::SectorCoord` (`cyskalyr::SectorCoord`), `quatMul` (`a * b`), `quatRotate` (`cyskalyr::rotate`) et `composeTransform` (`WorldTransform{parent * local}`).
+- `LocalTransform` et `WorldTransform` dérivent de `cyskalyr::DTransform` : champs `translation` (anciennement `position`), `rotation`, `scale` ; constructeurs `(translation, rotation, échelle = un)` et, explicitement, depuis un `DTransform` (`DTransform::fromTranslation(p)` pour une position seule). Leurs noms de composants, donc leurs `ComponentId`, ne changent pas. Leur disposition en mémoire change : les valeurs de `World::stateHash64()` diffèrent de la 0.1.0.
+- Les secteurs suivent `cyskalyr/lwc/Sectors.h` : `SectorManager::worldToSector(DVec3)` est `cyskalyr::sectorOf` et rend un `cyskalyr::SectorCoord` ; `sectorOrigin` rend un `DVec3`. **La taille de secteur par défaut est de 65 536 cm (655,36 m)** au lieu de 1024. Une position NaN, infinie ou au-delà de 2^63 secteurs donne désormais une coordonnée définie (0 pour NaN, saturée sinon).
+- `SectorInfo::coord`, `SectorStreamer` et les stockages de secteurs utilisent `cyskalyr::SectorCoord`.
+- L'ABI C ne change pas, à part ses numéros de version.
+
+### Formats de données (les anciennes versions sont refusées, pas converties)
+
+- Documents de monde (`.cykive` et JSON, donc aussi les prefabs et les fichiers de secteurs) : `kWorldFormatVersion` = 2 ; schémas `LocalTransform` et `WorldTransform` en version 2, champ JSON `translation` ; les types CySkalyr utilisent les schémas canoniques `CySkalyr.DVec3`, `CySkalyr.DQuat` et `CySkalyr.SectorCoord` (version 1).
+- Correctifs de surcharges d'instances de prefab : `kPrefabOverridePatchVersion` = 2.
+- Paquets de réplication : un en-tête de 48 bits (`kReplicationPacketMagic`, `kReplicationProtocolVersion` = 2), soit 6 octets de plus par paquet.
+- Les données de CyOrbe 0.1 sont refusées avec `StatusCode::Unsupported` et un message qui nomme la version : exportez-les à nouveau avec la 0.2. Le serveur et les clients doivent utiliser la même version de protocole.
+
+### Résultats qui changent
+
+- Les rotations des transformations de monde propagées : ordre des opérations de CySkalyr, au plus quelques unités du dernier chiffre (5,6e-16 mesuré). Positions et échelles inchangées.
+- L'appartenance aux secteurs avec la taille par défaut, et `World::stateHash64()` (disposition des composants).
+
+### Compilation
+
+- `find_package(CySkalyr 0.6 CONFIG REQUIRED)` ; `CyOrbe::Core` lie `CySkalyr::CySkalyr` publiquement et le paquet appelle `find_dependency(CySkalyr 0.6)`.
+- Nouveau preset `shared` (CySkalyr et CySokl partagés). Les presets `debug` et `asan` construisent CySokl et CySkalyr à partir de leur `HEAD` commité, hors de leurs arbres, dans `build/deps/` (`scripts/deps.py`), car les paquets installés ne contiennent que la configuration Release. Avec MSVC, toute compilation ASan désactive les annotations des conteneurs de la STL, avec ou sans CyKive.
+- Nouveaux tests : `CyOrbe.CySkalyrLink` (versions liées, environnement flottant strict), `CyOrbe.FormatVersionRegression` et `CyOrbe.FormatBytesRegression` (les octets de chaque format comparés à `tests/data/format-v2`).
+
+### Limites
+
+- Celles de la 0.1.0 ci-dessous. La configuration exercée localement reste Windows x64 avec MSVC ; Android ARM64 est compilé mais ses tests ne sont pas exécutés.
+- **`CyOrbe::CyKive` est gelé** jusqu'à ce que CyKive fournisse son adaptateur CySkalyr : les `cykive::TypeSchema` de `cyskalyr::DVec3` (`"CySkalyr.DVec3"` : 1 x, 2 y, 3 z), `cyskalyr::DQuat` (`"CySkalyr.DQuat"` : 1 x, 2 y, 3 z, 4 w, `w` = 1,0 par défaut) et `cyskalyr::SectorCoord` (`"CySkalyr.SectorCoord"` : 1 x, 2 y, 3 z), tous en version 1, communs à toutes les bibliothèques Cyngine. Ses sources restent dans le dépôt sans être compilées. CMake lève le gel tout seul dès que le CyKive installé exporte la cible `CyKive::CySkalyr` (CyKive construit avec `CYKIVE_WITH_CYSKALYR`, en-tête `cykive/reflect/CySkalyrAdapters.h`) et qu'une compilation d'essai confirme la forme canonique ; `CyOrbe.FormatBytesRegression` compare alors chaque format aux octets enregistrés avant le gel (`tests/data/format-v2`). D'ici là, `-DCYORBE_ENABLE_CYKIVE=ON` s'arrête avec cette explication, et `AUTO` ne construit que Core et CAbi.
+
+## 0.1.0
+
+### Distribution
 
 La version `0.1.0` est celle des sources, déclarée par CMake et par l'API publique de version. Le projet ne déclare pas de stade de maturité. Compilez avec C++20 et CMake 3.24+ ; les presets fournis utilisent Ninja. Le lecteur de documentation utilise CyDoc **0.2.0**, indépendamment de la version de CyOrbe.
 
-## Fonctionnalités incluses
+### Fonctionnalités incluses
 
 - Entités générationnelles, archétypes, chunks SoA alignés, requêtes typées et détection des changements.
 - Relations, hiérarchies de transformations en double précision, prefabs, surcharges d'instances et observateurs.
@@ -15,7 +60,7 @@ La version `0.1.0` est celle des sources, déclarée par CMake et par l'API publ
 - Persistance CyKive optionnelle, migrations de schéma, correctifs de prefabs, streaming de secteurs, réplication et rollback.
 - Manuel HTML hors ligne en anglais et en français, accompagné des deux README.
 
-## Limites et problèmes connus
+### Limites et problèmes connus
 
 - La configuration exercée localement est Windows x64 avec MSVC. Android ARM64 dispose d'un script de compilation ; la compatibilité à l'exécution nécessite une validation distincte sur la cible.
 - La persistance nécessite un paquet CyKive installé et compatible. Core et CAbi n'en dépendent pas.

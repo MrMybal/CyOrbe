@@ -2,6 +2,8 @@
 #include "cyorbe/persistence/Replication.h"
 
 #include <algorithm>
+#include <string>
+#include <variant>
 #include <unordered_set>
 
 namespace cyorbe {
@@ -27,10 +29,23 @@ struct SerializedEntityRecord {
 };
 
 struct WorldBinaryDocument {
-    uint32_t formatVersion{1};
+    uint32_t formatVersion{kWorldFormatVersion};
     uint64_t worldTick{1};
     std::vector<SerializedEntityRecord> entities;
 };
+
+// Decision of the CyOrbe 0.2 migration: one version is read, older ones are refused (no
+// compatibility reader). A document without the field is a version-1 document.
+Status checkWorldFormatVersion(uint64_t found) {
+    if (found == kWorldFormatVersion) {
+        return Status::success();
+    }
+    return Status::error(StatusCode::Unsupported,
+                         "Unsupported CyOrbe world format version " + std::to_string(found) +
+                             ": this CyOrbe reads version " + std::to_string(kWorldFormatVersion) +
+                             " only (CyOrbe 0.2: CySkalyr types, centimetres, +X forward, +Y right, +Z up). "
+                             "Data saved by CyOrbe 0.1 (version 1) is not converted: export it again.");
+}
 
 } // namespace
 
@@ -251,7 +266,7 @@ Expected<std::vector<uint8_t>> WorldSerializer::saveBinary(
     wOpts.compression = opts.compression;
 
     WorldBinaryDocument doc{};
-    doc.formatVersion = 1u;
+    doc.formatVersion = kWorldFormatVersion;
     doc.worldTick = world.currentTick();
     doc.entities.reserve(entitiesToSave.size());
 
@@ -345,6 +360,9 @@ Status WorldSerializer::loadBinary(
         return Status::error(StatusCode::InvalidState, docRes.status().toString());
     }
     const WorldBinaryDocument& doc = docRes.value();
+    if (Status st = checkWorldFormatVersion(doc.formatVersion); !st) {
+        return st;
+    }
 
     if (opts.clearWorldBeforeLoad) {
         world.clear();
@@ -532,7 +550,7 @@ Expected<std::string> WorldSerializer::saveJson(
 
     cykive::JsonObject root;
     root["__type"] = cykive::JsonValue("cyorbe.WorldScene");
-    root["formatVersion"] = cykive::JsonValue(uint64_t{1});
+    root["formatVersion"] = cykive::JsonValue(uint64_t{kWorldFormatVersion});
     root["worldTick"] = cykive::JsonValue(world.currentTick());
     root["entities"] = cykive::JsonValue(std::move(entityArray));
 
@@ -561,6 +579,21 @@ Status WorldSerializer::loadJson(
     const auto* rootObj = parsed.value().asObject();
     if (rootObj == nullptr) {
         return Status::error(StatusCode::InvalidState, "Root JSON value must be an object");
+    }
+    {
+        uint64_t version = 1u; // absent: a version-1 document
+        if (auto verIt = rootObj->find("formatVersion"); verIt != rootObj->end()) {
+            if (const auto* u = std::get_if<uint64_t>(&verIt->second.data)) {
+                version = *u;
+            } else if (const auto* i = std::get_if<int64_t>(&verIt->second.data)) {
+                version = static_cast<uint64_t>(*i);
+            } else {
+                version = 0u;
+            }
+        }
+        if (Status st = checkWorldFormatVersion(version); !st) {
+            return st;
+        }
     }
     auto entIt = rootObj->find("entities");
     if (entIt == rootObj->end() || !entIt->second.isArray()) {

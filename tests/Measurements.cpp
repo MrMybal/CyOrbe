@@ -1,5 +1,7 @@
 #include "cyorbe/CyOrbe.h"
 
+#include <cyskalyr/linear/Vec3.h>
+
 #ifdef CYORBE_HAS_CYKIVE
 #    include "cyorbe/persistence/Replication.h"
 #    include "cyorbe/persistence/SectorStreamer.h"
@@ -18,10 +20,10 @@ double elapsedMs(Clock::time_point start, Clock::time_point end) {
     return std::chrono::duration<double, std::milli>(end - start).count();
 }
 
-struct Velocity {
-    float vx{1.0f};
-    float vy{-0.5f};
-    float vz{0.25f};
+// Velocity in cm/s (f32), built on CySkalyr's vector.
+struct Velocity : cyskalyr::Vec3 {
+    using TVec3::TVec3;
+    constexpr Velocity() noexcept = default;
 };
 
 struct ActiveTag {};
@@ -36,8 +38,8 @@ void benchOneMillionIteration() {
     for (uint32_t i = 0u; i < kCount; ++i) {
         auto e = world.createEntity();
         world.add<cyorbe::LocalTransform>(
-            e, cyorbe::Double3{static_cast<double>(i), 0.0, 0.0},
-            cyorbe::Quat{0.0, 0.0, 0.0, 1.0}, cyorbe::Double3{1.0, 1.0, 1.0});
+            e, cyskalyr::DVec3{static_cast<double>(i), 0.0, 0.0},
+            cyskalyr::DQuat{0.0, 0.0, 0.0, 1.0}, cyskalyr::DVec3{1.0, 1.0, 1.0});
         world.add<Velocity>(e, 1.0f, 0.5f, -0.25f);
     }
     const auto tCreate1 = Clock::now();
@@ -49,11 +51,11 @@ void benchOneMillionIteration() {
             [&](cyorbe::ChunkView& chunk, cyorbe::LocalTransform* lt, const Velocity* vel) {
                 const uint32_t n = chunk.count();
                 for (uint32_t i = 0u; i < n; ++i) {
-                    lt[i].position.x += static_cast<double>(vel[i].vx) * 0.016;
-                    lt[i].position.y += static_cast<double>(vel[i].vy) * 0.016;
-                    lt[i].position.z += static_cast<double>(vel[i].vz) * 0.016;
+                    lt[i].translation.x += static_cast<double>(vel[i].x) * 0.016;
+                    lt[i].translation.y += static_cast<double>(vel[i].y) * 0.016;
+                    lt[i].translation.z += static_cast<double>(vel[i].z) * 0.016;
                 }
-                sink += lt[0].position.x;
+                sink += lt[0].translation.x;
             });
     };
 
@@ -74,9 +76,9 @@ void benchOneMillionIteration() {
             [](cyorbe::ChunkView& chunk, cyorbe::LocalTransform* lt, const Velocity* vel) {
                 const uint32_t n = chunk.count();
                 for (uint32_t i = 0u; i < n; ++i) {
-                    lt[i].position.x += static_cast<double>(vel[i].vx) * 0.016;
-                    lt[i].position.y += static_cast<double>(vel[i].vy) * 0.016;
-                    lt[i].position.z += static_cast<double>(vel[i].vz) * 0.016;
+                    lt[i].translation.x += static_cast<double>(vel[i].x) * 0.016;
+                    lt[i].translation.y += static_cast<double>(vel[i].y) * 0.016;
+                    lt[i].translation.z += static_cast<double>(vel[i].z) * 0.016;
                 }
             });
     }
@@ -132,8 +134,8 @@ void benchHierarchy100kNodes() {
         for (uint32_t d = 0u; d < kDepth; ++d) {
             auto e = world.createEntity();
             world.add<cyorbe::LocalTransform>(
-                e, cyorbe::Double3{1.0, 0.5, -0.25},
-                cyorbe::Quat{0.0, 0.0, 0.0, 1.0}, cyorbe::Double3{1.0, 1.0, 1.0});
+                e, cyskalyr::DVec3{1.0, 0.5, -0.25},
+                cyskalyr::DQuat{0.0, 0.0, 0.0, 1.0}, cyskalyr::DVec3{1.0, 1.0, 1.0});
             world.add<cyorbe::WorldTransform>(e);
             if (prev.isValid()) {
                 world.addRelation<cyorbe::ChildOf>(e, prev);
@@ -173,7 +175,7 @@ void benchChangeDetectionSkip() {
 
     for (uint32_t i = 0u; i < kCount; ++i) {
         auto e = world.createEntity();
-        world.add<cyorbe::LocalTransform>(e, cyorbe::Double3{static_cast<double>(i), 0.0, 0.0});
+        world.add<cyorbe::LocalTransform>(e, cyskalyr::DTransform::fromTranslation(cyskalyr::DVec3{static_cast<double>(i), 0.0, 0.0}));
         world.add<cyorbe::WorldTransform>(e);
         entities.push_back(e);
     }
@@ -182,7 +184,7 @@ void benchChangeDetectionSkip() {
     world.advanceTick();
 
     // Dirty only 1 entity out of 500,000
-    world.getMut<cyorbe::LocalTransform>(entities[0])->position.x += 1.0;
+    world.getMut<cyorbe::LocalTransform>(entities[0])->translation.x += 1.0;
 
     uint32_t visited = 0u;
     const auto t0 = Clock::now();
@@ -191,7 +193,7 @@ void benchChangeDetectionSkip() {
         .sinceTick(baselineTick)
         .eachChunk([&](cyorbe::ChunkView& chunk, const cyorbe::LocalTransform* lt, cyorbe::WorldTransform* wt) {
             for (uint32_t i = 0u; i < chunk.count(); ++i) {
-                wt[i].position = lt[i].position;
+                wt[i].translation = lt[i].translation;
             }
             visited += chunk.count();
         });
@@ -209,13 +211,15 @@ void benchCyKiveSectorMergeAndNetDelta() {
 
     // 1. Sector merge benchmark (1,000 entities staged -> merged into live World)
     cyorbe::World srcWorld;
-    cyorbe::SectorManager srcSectors(1024.0);
-    const cyorbe::SectorCoord coord{3, 0, -2};
+    cyorbe::SectorManager srcSectors; // default size, 65536 cm
+    const cyskalyr::SectorCoord coord{3, 0, -2};
+    const cyskalyr::DVec3 origin = srcSectors.sectorOrigin(coord); // entities placed inside `coord`
     constexpr uint32_t kSectorEntities = 1000u;
     for (uint32_t i = 0u; i < kSectorEntities; ++i) {
         auto e = srcWorld.createEntity();
-        srcWorld.add<cyorbe::LocalTransform>(e, cyorbe::Double3{3100.0 + i, 0.0, -1500.0});
-        srcWorld.add<cyorbe::WorldTransform>(e, cyorbe::Double3{3100.0 + i, 0.0, -1500.0});
+        const cyskalyr::DVec3 p{origin.x + 100.0 + i, origin.y, origin.z + 500.0};
+        srcWorld.add<cyorbe::LocalTransform>(e, cyskalyr::DTransform::fromTranslation(p));
+        srcWorld.add<cyorbe::WorldTransform>(e, cyskalyr::DTransform::fromTranslation(p));
         srcSectors.assignEntity(srcWorld, e, coord);
     }
     (void)streamer.saveSector(srcWorld, srcSectors, coord);
@@ -223,7 +227,7 @@ void benchCyKiveSectorMergeAndNetDelta() {
     streamer.waitAll();
 
     cyorbe::World liveWorld;
-    cyorbe::SectorManager liveSectors(1024.0);
+    cyorbe::SectorManager liveSectors;
     const auto tMerge0 = Clock::now();
     auto mergedRes = streamer.mergeReadySectors(liveWorld, liveSectors);
     const auto tMerge1 = Clock::now();
@@ -239,12 +243,12 @@ void benchCyKiveSectorMergeAndNetDelta() {
         auto e = netWorld.createEntity();
         netWorld.add<cyorbe::ReplicatedTag>(e);
         netWorld.add<cyorbe::NetworkId>(e, 1ULL + i);
-        netWorld.add<cyorbe::LocalTransform>(e, cyorbe::Double3{static_cast<double>(i), 0.0, 0.0});
+        netWorld.add<cyorbe::LocalTransform>(e, cyskalyr::DTransform::fromTranslation(cyskalyr::DVec3{static_cast<double>(i), 0.0, 0.0}));
         repEnts.push_back(e);
     }
     auto fullPkt = replicator.buildDeltaSnapshot(netWorld, baseline, 1ULL);
     for (uint32_t i = 0u; i < 5u; ++i) {
-        netWorld.getMut<cyorbe::LocalTransform>(repEnts[i])->position.x += 1.5;
+        netWorld.getMut<cyorbe::LocalTransform>(repEnts[i])->translation.x += 1.5;
     }
     const auto tNet0 = Clock::now();
     auto deltaPkt = replicator.buildDeltaSnapshot(netWorld, baseline, 2ULL);

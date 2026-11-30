@@ -9,16 +9,16 @@
     <td width="400" align="center" valign="middle"><strong>CyOrbe</strong></td>
     <td width="300" align="right" valign="top">
       <p><sub>Licence de la bibliothèque</sub><br><a href="LICENSE"><strong>MIT</strong></a></p>
-      <p><sub>Version</sub><br><a href="VERSION.fr.md"><strong>0.1.0</strong></a><br><strong>Distribution des sources</strong></p>
+      <p><sub>Version</sub><br><a href="VERSION.fr.md"><strong>0.2.0</strong></a><br><strong>Distribution des sources</strong></p>
     </td>
   </tr>
 </table>
 
 <h1 align="center">CyOrbe</h1>
 
-Un ECS (Entity Component System) et gestionnaire de monde C++20 autonome pour les développeurs de moteurs, simulations et outils. CyOrbe fournit un stockage orienté données, des requêtes typées, des hiérarchies, des prefabs et un ordonnanceur parallèle pour la couche monde de Cyngine.
+Un ECS (Entity Component System) et gestionnaire de monde C++20 pour les développeurs de moteurs, simulations et outils. CyOrbe fournit un stockage orienté données, des requêtes typées, des hiérarchies, des prefabs et un ordonnanceur parallèle pour la couche monde de Cyngine, au-dessus de CySkalyr, la bibliothèque de maths commune de Cyngine.
 
-> **0.1.0 · Distribution des sources**
+> **0.2.0 · Distribution des sources**
 >
 > Compilez la bibliothèque depuis les sources. Consultez les [notes de version et limites](VERSION.fr.md) avant de l'intégrer.
 
@@ -26,15 +26,17 @@ Un ECS (Entity Component System) et gestionnaire de monde C++20 autonome pour le
 
 Créez des entités, associez des composants C++ ordinaires et traitez les données correspondantes dans des chunks contigus. Regroupez les systèmes en phases ordonnées, déclarez leurs accès aux composants et différez les changements structurels aux points de synchronisation. Une interface C pure permet l'intégration FFI ; l'application consommatrice fournit les bindings de langage.
 
-`CyOrbe::Core` et `CyOrbe::CAbi` utilisent la bibliothèque standard C++ sans bibliothèque d'exécution tierce. La cible optionnelle `CyOrbe::CyKive` ajoute la persistance, le streaming de secteurs, les instantanés différentiels et le rollback avec CyKive.
+`CyOrbe::Core` et `CyOrbe::CAbi` dépendent de deux bibliothèques Cyngine : **CySkalyr 0.6** (maths : vecteurs, quaternions, transformations, secteurs) et **CySokl 0.2** (socle), et de rien d'autre hors de la bibliothèque standard C++. La cible optionnelle `CyOrbe::CyKive` ajoute la persistance, le streaming de secteurs, les instantanés différentiels et le rollback avec CyKive.
+
+Les conventions sont celles de toutes les bibliothèques Cyngine : **+X avant, +Y droite, +Z haut, main gauche, 1 unité = 1 cm**. Les transformations de monde sont des `cyskalyr::DTransform` (f64), et chaque résultat donne les mêmes bits sur toutes les machines.
 
 ## Fonctionnalités
 
 - **Entités et stockage** : identifiants générationnels 64 bits, chunks SoA de 16 Kio, colonnes alignées sur 64 octets, tags sans données et gestion du cycle de vie des types C++ non triviaux.
 - **Requêtes** : `Read<T>`, `Write<T>`, filtres d'inclusion et d'exclusion, parcours par chunks, parcours parallèle et filtres `Changed<T>` à l'échelle du chunk.
-- **Structure du monde** : relations natives, transformations en double précision, prefabs hiérarchiques, surcharges d'instances, observateurs et secteurs en mémoire.
+- **Structure du monde** : relations natives, transformations en f64 (`cyskalyr::DTransform`), prefabs hiérarchiques, surcharges d'instances, observateurs et secteurs en mémoire (`cyskalyr::SectorCoord`, cubes de 655,36 m par défaut).
 - **Ordonnancement** : six phases ordonnées, conflits d'accès déclarés et application canonique des commandes différées.
-- **Persistance optionnelle** : sérialisation binaire `.cykive` et JSON, migrations de schéma enregistrées, correctifs de prefabs, chargement asynchrone de secteurs, instantanés différentiels et historique de rollback.
+- **Persistance optionnelle** : sérialisation binaire `.cykive` et JSON (format en version 2), migrations de schéma enregistrées, correctifs de prefabs, chargement asynchrone de secteurs, instantanés différentiels et historique de rollback. Les données de CyOrbe 0.1 sont refusées avec un message clair. *Gelée jusqu'à ce que CyKive fournisse son adaptateur CySkalyr (voir [VERSION.fr.md](VERSION.fr.md)).*
 - **Manuel** : documentation en anglais et en français, générée avec CyDoc **0.2.0** et lisible depuis les fichiers locaux.
 
 ---
@@ -43,9 +45,9 @@ Créez des entités, associez des composants C++ ordinaires et traitez les donn�
 
 CyOrbe est une bibliothèque à compiler depuis les sources. Utilisez un compilateur C++20, CMake **3.24+** et Ninja pour les presets fournis. Windows x64/MSVC est la configuration exercée localement. Un script de compilation Android ARM64 est fourni ; les autres cibles nécessitent leur propre validation.
 
-1. Clonez le dépôt avec les commandes ci-dessous.
-2. Compilez et installez les cibles nécessaires à votre application.
-3. Utilisez `find_package(CyOrbe CONFIG REQUIRED)` et liez `CyOrbe::Core`, `CyOrbe::CAbi` ou la cible optionnelle `CyOrbe::CyKive`.
+1. Installez CySokl 0.2 et CySkalyr 0.6 (chacun avec son propre `scripts/build.py --install-prefix build/install`).
+2. Clonez ce dépôt avec les commandes ci-dessous, puis compilez et installez les cibles nécessaires à votre application.
+3. Utilisez `find_package(CyOrbe 0.2 CONFIG REQUIRED)` et liez `CyOrbe::Core`, `CyOrbe::CAbi` ou la cible optionnelle `CyOrbe::CyKive`. Le paquet trouve lui-même CySkalyr (et, par lui, CySokl).
 
 Ouvrez `Documentation/Documentation.html` depuis la copie téléchargée pour consulter le [manuel français](Documentation/Documentation.html#/fr/overview). Conservez le dossier `Documentation/` complet. L'afficheur de sources de GitHub n'exécute pas le lecteur HTML.
 
@@ -54,26 +56,30 @@ Ouvrez `Documentation/Documentation.html` depuis la copie téléchargée pour co
 ```sh
 git clone https://github.com/MrMybal/CyOrbe.git
 cd CyOrbe
-cmake --preset release -DCYORBE_ENABLE_CYKIVE=OFF
+cmake --preset release -DCYORBE_ENABLE_CYKIVE=OFF \
+      "-DCMAKE_PREFIX_PATH=<abs>/CySkalyr/build/install;<abs>/CySokl/build/install"
 cmake --build --preset release
 ctest --preset release --output-on-failure
 cmake --install build/release --prefix build/install
 ```
 
-Sous Windows, lancez CMake dans un terminal développeur Visual Studio. Le script Python peut initialiser l'environnement MSVC lorsque CMake est absent du `PATH` :
+Sous Windows, lancez CMake dans un terminal développeur Visual Studio. Les scripts Python initialisent l'environnement MSVC lorsque CMake est absent du `PATH`, et choisissent pour chaque preset les paquets CySkalyr et CySokl des dépôts voisins (`../CySkalyr`, `../CySokl`) :
 
 ```sh
 python scripts/build.py --preset release --install --install-prefix build/install
+python scripts/validate.py                                           # debug, release, asan, shared
 ```
 
-Pour activer la persistance, installez d'abord [CyKive](https://github.com/MrMybal/CyKive), puis configurez avec `-DCYORBE_ENABLE_CYKIVE=ON -DCMAKE_PREFIX_PATH=../CyKive/build/install`. CMake ne télécharge aucune dépendance à la configuration. Python sert uniquement aux scripts ; Node.js 22+ et CyDoc 0.2.0 servent uniquement à régénérer le manuel.
+Le preset `shared` lie CySkalyr et CySokl en bibliothèques partagées. Les paquets installés de CySkalyr et CySokl ne contiennent que la configuration Release : pour les presets `debug` et `asan`, `scripts/deps.py` les construit à partir de leur `HEAD` commité (exporté par `git archive`, le travail non commité est ignoré), hors de leurs arbres, dans `build/deps/` (rien n'est écrit dans leurs dépôts). Un processus ne doit utiliser qu'une seule copie de CySkalyr et de CySokl : ne mélangez jamais une copie statique et une copie partagée.
+
+**`CyOrbe::CyKive` est gelé** jusqu'à ce que CyKive fournisse son adaptateur CySkalyr : les `cykive::TypeSchema` de `cyskalyr::DVec3` (`"CySkalyr.DVec3"` : 1 x, 2 y, 3 z), `cyskalyr::DQuat` (`"CySkalyr.DQuat"` : 1 x, 2 y, 3 z, 4 w, `w` = 1,0 par défaut) et `cyskalyr::SectorCoord` (`"CySkalyr.SectorCoord"` : 1 x, 2 y, 3 z), tous en version 1, communs à toutes les bibliothèques Cyngine. Ses sources restent dans le dépôt sans être compilées. CMake lève le gel tout seul dès que le CyKive installé exporte la cible `CyKive::CySkalyr` (CyKive construit avec `CYKIVE_WITH_CYSKALYR`, en-tête `cykive/reflect/CySkalyrAdapters.h`) et qu'une compilation d'essai confirme la forme canonique ; `CyOrbe.FormatBytesRegression` compare alors chaque format aux octets enregistrés avant le gel (`tests/data/format-v2`). D'ici là, `-DCYORBE_ENABLE_CYKIVE=ON` s'arrête avec cette explication, et `AUTO` ne construit que Core et CAbi. Une fois l'adaptateur disponible, installez [CyKive](https://github.com/MrMybal/CyKive), puis configurez avec `-DCYORBE_ENABLE_CYKIVE=ON` en ajoutant `../CyKive/build/install` à `CMAKE_PREFIX_PATH`. CMake ne télécharge aucune dépendance à la configuration. Python sert uniquement aux scripts ; Node.js 22+ et CyDoc 0.2.0 servent uniquement à régénérer le manuel.
 
 ```cmake
-find_package(CyOrbe CONFIG REQUIRED)
+find_package(CyOrbe 0.2 CONFIG REQUIRED)   # trouve CySkalyr 0.6 et CySokl 0.2
 target_link_libraries(MyApp PRIVATE CyOrbe::Core)
 ```
 
-Fournissez le préfixe d'installation de CyOrbe dans `CMAKE_PREFIX_PATH`. Le manuel détaille les [options de compilation](Documentation/Documentation.html#/fr/build) et l'[intégration dans une application](Documentation/Documentation.html#/fr/integration).
+Fournissez les préfixes d'installation de CyOrbe, CySkalyr et CySokl dans `CMAKE_PREFIX_PATH`. Ne compilez pas le code qui utilise CyOrbe avec `-ffast-math`, `/fp:fast` ou `-march=native` : `CySkalyr::CySkalyr` transmet `-ffp-contract=off` à GCC et Clang pour que les résultats restent identiques sur toutes les machines. Le manuel détaille les [options de compilation](Documentation/Documentation.html#/fr/build) et l'[intégration dans une application](Documentation/Documentation.html#/fr/integration).
 
 ---
 
@@ -83,6 +89,8 @@ CyOrbe utilise la [licence MIT](LICENSE). Copyright © 2026 MrMybal CyberAlien.
 
 | Bibliothèque · sources | Licence · texte | Utilisation / périmètre |
 | --- | --- | --- |
+| CySkalyr 0.6 | MIT | Maths (vecteurs, quaternions, transformations, secteurs) ; nécessaire à Core et CAbi. |
+| CySokl 0.2 | MIT | Bibliothèque socle utilisée par CySkalyr ; nécessaire à Core et CAbi. |
 | [CyKive](https://github.com/MrMybal/CyKive) | [MIT](https://github.com/MrMybal/CyKive/blob/main/LICENSE) | Cible de persistance optionnelle ; inutile pour Core et CAbi. |
 | [CyDoc 0.2.0](https://github.com/MrMybal/CyDoc) | [MIT](Documentation/DocData/assets/licenses/CyDoc-LICENSE.txt) | Lecteur de documentation généré et outils de génération, séparés du moteur ECS. |
 | [marked](https://github.com/markedjs/marked) | [MIT](Documentation/DocData/assets/licenses/marked-LICENSE.txt) | Compilation du Markdown pendant la génération du manuel. |

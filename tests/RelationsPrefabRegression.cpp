@@ -1,6 +1,7 @@
 #include "cyorbe/CyOrbe.h"
 
-#include <cmath>
+#include <cyskalyr/core/Scalar.h>
+
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -33,7 +34,7 @@ struct MeshComponent {
 struct EnemyTag {};
 
 bool approxEqual(double a, double b, double eps = 1e-9) {
-    return std::fabs(a - b) <= eps;
+    return cyskalyr::abs(a - b) <= eps;
 }
 
 void testDeepHierarchyAndParallelLwcPropagation() {
@@ -46,13 +47,13 @@ void testDeepHierarchyAndParallelLwcPropagation() {
         cyorbe::EntityId prev = cyorbe::EntityId::null();
         for (uint32_t d = 0u; d < kDepthLevels; ++d) {
             auto e = world.createEntity();
-            // Use large LWC offsets (1e9 meters) on roots to test double precision!
+            // Use large LWC offsets (1e9 cm = 10,000 km) on roots to test double precision!
             const double px = (d == 0u) ? (1.0e9 + static_cast<double>(c) * 100.0) : 10.0;
             const double py = (d == 0u) ? -5.0e8 : 2.5;
             const double pz = (d == 0u) ? 2.5e8 : -1.0;
-            world.add<cyorbe::LocalTransform>(e, cyorbe::Double3{px, py, pz},
-                                              cyorbe::Quat{0.0, 0.0, 0.0, 1.0},
-                                              cyorbe::Double3{1.0, 1.0, 1.0});
+            world.add<cyorbe::LocalTransform>(e, cyskalyr::DVec3{px, py, pz},
+                                              cyskalyr::DQuat{0.0, 0.0, 0.0, 1.0},
+                                              cyskalyr::DVec3{1.0, 1.0, 1.0});
             world.add<cyorbe::WorldTransform>(e);
             if (prev.isValid()) {
                 CHECK(world.addRelation<cyorbe::ChildOf>(e, prev));
@@ -80,9 +81,9 @@ void testDeepHierarchyAndParallelLwcPropagation() {
             const double expectedX = 1.0e9 + static_cast<double>(c) * 100.0 + 9.0 * 10.0;
             const double expectedY = -5.0e8 + 9.0 * 2.5;
             const double expectedZ = 2.5e8 - 9.0 * 1.0;
-            CHECK(approxEqual(wt->position.x, expectedX));
-            CHECK(approxEqual(wt->position.y, expectedY));
-            CHECK(approxEqual(wt->position.z, expectedZ));
+            CHECK(approxEqual(wt->translation.x, expectedX));
+            CHECK(approxEqual(wt->translation.y, expectedY));
+            CHECK(approxEqual(wt->translation.z, expectedZ));
         }
     }
 

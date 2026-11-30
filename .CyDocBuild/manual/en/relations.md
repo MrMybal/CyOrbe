@@ -5,7 +5,7 @@ description: Connect entities, propagate transforms and manage inherited compone
 section: World and data
 parent: entities
 order: 12
-revision: 1
+revision: 2
 ---
 
 ## Built-in relations {#relations}
@@ -21,20 +21,20 @@ revision: 1
 
 ## Transform hierarchy {#transforms}
 
-Add `LocalTransform` and `WorldTransform` to the relevant entities, connect them with `ChildOf`, then call `world.propagateTransforms(&jobSystem)` after local changes. Root transforms initialize world transforms; each later depth composes its local transform with the parent's completed world transform. Position uses `Double3` for large-world coordinates.
+Add `LocalTransform` and `WorldTransform` to the relevant entities, connect them with `ChildOf`, then call `world.propagateTransforms(&jobSystem)` after local changes. Root transforms initialize world transforms; each later depth computes `WorldTransform{parentWorld * local}` from the parent's completed world transform. Both components are `cyskalyr::DTransform` (f64 `translation`, `rotation`, `scale`), so positions stay precise in large worlds; a transform scales, then rotates, then translates.
 
 ```cpp
 const auto parent = world.createEntity();
-world.add<cyorbe::LocalTransform>(parent, cyorbe::Double3{1000000.0, 0.0, 0.0});
+world.add<cyorbe::LocalTransform>(parent, cyskalyr::DTransform::fromTranslation({1000000.0, 0.0, 0.0}));
 world.add<cyorbe::WorldTransform>(parent);
 const auto child = world.createEntity();
-world.add<cyorbe::LocalTransform>(child, cyorbe::Double3{5.0, 2.0, 0.0});
+world.add<cyorbe::LocalTransform>(child, cyskalyr::DTransform::fromTranslation({5.0, 2.0, 0.0}));
 world.add<cyorbe::WorldTransform>(child);
 world.addRelation<cyorbe::ChildOf>(child, parent);
 world.propagateTransforms();
 ```
 
-The child's world position is `(1000005, 2, 0)` with the default identity rotation and scale. `examples/ParallelSchedulerAndHierarchy.cpp` shows propagation in its dedicated scheduler phase.
+The child's world translation is `(1000005, 2, 0)` cm with the default identity rotation and scale. `examples/ParallelSchedulerAndHierarchy.cpp` shows propagation in its dedicated scheduler phase.
 
 ## Prefab inheritance {#prefabs}
 
@@ -44,4 +44,4 @@ Mutating an instance component marks a local component override. Use `world.isOv
 
 ## In-memory sectors {#sectors}
 
-`SectorManager` maps world positions to integer `SectorCoord` values. `syncEntitySectors(world)` updates `InSector` relations; `unloadSector(world, coord, destroyEntities)` removes a sector and optionally its entities. This Core functionality does not save or load files. See [asynchronous streaming](doc:persistence#streaming) for storage-backed sectors.
+`SectorManager` maps world positions to `cyskalyr::SectorCoord` values with `cyskalyr::sectorOf` (cubes of 65 536 cm, 655.36 m, by default; lower faces included). `syncEntitySectors(world)` updates `InSector` relations; `unloadSector(world, coord, destroyEntities)` removes a sector and optionally its entities. This Core functionality does not save or load files. See [asynchronous streaming](doc:persistence#streaming) for storage-backed sectors.

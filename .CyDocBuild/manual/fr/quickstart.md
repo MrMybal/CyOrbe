@@ -5,7 +5,7 @@ description: Créez une entité, ajoutez ses composants et modifiez-les avec une
 section: Pour commencer
 parent: overview
 order: 2
-sourceRevision: 1
+sourceRevision: 2
 previous: overview
 next: entities
 ---
@@ -20,10 +20,12 @@ Enregistrez ce code dans `main.cpp` :
 
 ```cpp
 #include "cyorbe/CyOrbe.h"
+#include <cyskalyr/linear/Vec3.h>
 #include <cstdio>
 
-struct Position { double x, y, z; };
-struct Velocity { double x, y, z; };
+// Chaque composant est un type distinct, construit sur le vecteur f64 de CySkalyr (centimètres).
+struct Position : cyskalyr::DVec3 { using TVec3::TVec3; Position() = default; };
+struct Velocity : cyskalyr::DVec3 { using TVec3::TVec3; Velocity() = default; };
 
 int main() {
     cyorbe::World world;
@@ -33,9 +35,7 @@ int main() {
 
     world.query<cyorbe::Write<Position>, cyorbe::Read<Velocity>>()
         .each([](Position& p, const Velocity& v) {
-            p.x += v.x;
-            p.y += v.y;
-            p.z += v.z;
+            p += v; // arithmétique de cyskalyr::DVec3
         });
 
     const auto* position = world.get<Position>(entity);
@@ -43,7 +43,7 @@ int main() {
 }
 ```
 
-Compilez et lancez l'exécutable. Il affiche `x = 2.0` : la requête sélectionne les entités portant les deux composants, écrit Position et lit Velocity.
+Compilez et lancez l'exécutable. Il affiche `x = 2.0` : la requête sélectionne les entités portant les deux composants, écrit Position et lit Velocity. Les distances sont en centimètres, l'unité de toutes les bibliothèques Cyngine.
 
 ## Poursuivre avec les exemples {#examples}
 

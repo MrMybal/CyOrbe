@@ -5,7 +5,7 @@ description: Reliez les entités, propagez les transformations et gérez les val
 section: Monde et données
 parent: entities
 order: 12
-sourceRevision: 1
+sourceRevision: 2
 ---
 
 ## Relations natives {#relations}
@@ -21,20 +21,20 @@ sourceRevision: 1
 
 ## Hiérarchie des transformations {#transforms}
 
-Ajoutez `LocalTransform` et `WorldTransform` aux entités concernées, reliez-les par `ChildOf`, puis appelez `world.propagateTransforms(&jobSystem)` après les modifications locales. Les racines initialisent les transformations mondiales ; chaque profondeur suivante compose sa transformation locale avec celle du parent déjà calculée. La position utilise `Double3` pour les grands mondes.
+Ajoutez `LocalTransform` et `WorldTransform` aux entités concernées, reliez-les par `ChildOf`, puis appelez `world.propagateTransforms(&jobSystem)` après les modifications locales. Les racines initialisent les transformations mondiales ; chaque profondeur suivante calcule `WorldTransform{parentWorld * local}` à partir de la transformation du parent déjà calculée. Les deux composants sont des `cyskalyr::DTransform` (`translation`, `rotation`, `scale` en f64), ce qui garde les positions précises dans les grands mondes ; une transformation applique l'échelle, puis la rotation, puis la translation.
 
 ```cpp
 const auto parent = world.createEntity();
-world.add<cyorbe::LocalTransform>(parent, cyorbe::Double3{1000000.0, 0.0, 0.0});
+world.add<cyorbe::LocalTransform>(parent, cyskalyr::DTransform::fromTranslation({1000000.0, 0.0, 0.0}));
 world.add<cyorbe::WorldTransform>(parent);
 const auto child = world.createEntity();
-world.add<cyorbe::LocalTransform>(child, cyorbe::Double3{5.0, 2.0, 0.0});
+world.add<cyorbe::LocalTransform>(child, cyskalyr::DTransform::fromTranslation({5.0, 2.0, 0.0}));
 world.add<cyorbe::WorldTransform>(child);
 world.addRelation<cyorbe::ChildOf>(child, parent);
 world.propagateTransforms();
 ```
 
-La position mondiale de l'enfant vaut `(1000005, 2, 0)` avec la rotation et l'échelle d'identité par défaut. `examples/ParallelSchedulerAndHierarchy.cpp` montre la propagation dans sa phase dédiée de l'ordonnanceur.
+La translation mondiale de l'enfant vaut `(1000005, 2, 0)` cm avec la rotation et l'échelle d'identité par défaut. `examples/ParallelSchedulerAndHierarchy.cpp` montre la propagation dans sa phase dédiée de l'ordonnanceur.
 
 ## Héritage des prefabs {#prefabs}
 
@@ -44,4 +44,4 @@ Modifier un composant d'instance marque une surcharge locale du composant. Utili
 
 ## Secteurs en mémoire {#sectors}
 
-`SectorManager` convertit les positions mondiales en coordonnées entières `SectorCoord`. `syncEntitySectors(world)` actualise les relations `InSector` ; `unloadSector(world, coord, destroyEntities)` retire un secteur et éventuellement ses entités. Cette fonction de Core ne lit ni n'écrit de fichiers. Consultez le [streaming asynchrone](doc:persistence#streaming) pour les secteurs associés à un stockage.
+`SectorManager` convertit les positions mondiales en `cyskalyr::SectorCoord` avec `cyskalyr::sectorOf` (cubes de 65 536 cm, soit 655,36 m, par défaut ; faces inférieures incluses). `syncEntitySectors(world)` actualise les relations `InSector` ; `unloadSector(world, coord, destroyEntities)` retire un secteur et éventuellement ses entités. Cette fonction de Core ne lit ni n'écrit de fichiers. Consultez le [streaming asynchrone](doc:persistence#streaming) pour les secteurs associés à un stockage.

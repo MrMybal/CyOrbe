@@ -3,7 +3,6 @@
 #include "cyorbe/persistence/SectorStreamer.h"
 #include "cyorbe/persistence/WorldSerializer.h"
 
-#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -151,18 +150,18 @@ void testBinaryAndJsonRoundTripWithEntityRefRemap() {
     cyorbe::World srcWorld;
     auto flagship = srcWorld.createEntity();
     srcWorld.add<cyorbe::PersistentId>(flagship, 1001ULL);
-    srcWorld.add<cyorbe::LocalTransform>(flagship, cyorbe::Double3{1.0e7, -250.5, 42.0});
+    srcWorld.add<cyorbe::LocalTransform>(flagship, cyskalyr::DTransform::fromTranslation(cyskalyr::DVec3{1.0e7, -250.5, 42.0}));
     srcWorld.add<ShipStats>(flagship, ShipStats{"Dreadnought", 900, 400, 12.5f, {10, 20, 30, 40}});
     srcWorld.add<HostileTag>(flagship);
 
     auto turret = srcWorld.createEntity();
     srcWorld.add<cyorbe::PersistentId>(turret, 1002ULL);
-    srcWorld.add<cyorbe::LocalTransform>(turret, cyorbe::Double3{0.0, 5.0, 0.0});
+    srcWorld.add<cyorbe::LocalTransform>(turret, cyskalyr::DTransform::fromTranslation(cyskalyr::DVec3{0.0, 5.0, 0.0}));
     srcWorld.addRelation<cyorbe::ChildOf>(turret, flagship);
 
     auto drone = srcWorld.createEntity();
     srcWorld.add<cyorbe::PersistentId>(drone, 1003ULL);
-    srcWorld.add<cyorbe::LocalTransform>(drone, cyorbe::Double3{1.0e7 + 50.0, 0.0, 0.0});
+    srcWorld.add<cyorbe::LocalTransform>(drone, cyskalyr::DTransform::fromTranslation(cyskalyr::DVec3{1.0e7 + 50.0, 0.0, 0.0}));
     srcWorld.add<TargetLink>(drone, TargetLink{cyorbe::EntityRef{flagship, 0ULL}, "defender"});
 
     // Binary .cykive round-trip + determinism check
@@ -323,18 +322,18 @@ void testSectorStreamingAndCrossSectorRefs() {
     cyorbe::SectorManager sectors(1000.0);
     cyorbe::EntityRemapContext saveRemap;
 
-    const cyorbe::SectorCoord secA{0, 0, 0};
-    const cyorbe::SectorCoord secB{5, 0, -2};
+    const cyskalyr::SectorCoord secA{0, 0, 0};
+    const cyskalyr::SectorCoord secB{5, 0, -2};
 
     auto station = world.createEntity();
     world.add<cyorbe::PersistentId>(station, 50001ULL);
-    world.add<cyorbe::WorldTransform>(station, cyorbe::Double3{250.0, 0.0, 250.0});
+    world.add<cyorbe::WorldTransform>(station, cyskalyr::DTransform::fromTranslation(cyskalyr::DVec3{250.0, 0.0, 250.0}));
     world.add<ShipStats>(station, ShipStats{"OrbitalStation", 0, 5000, 0.0f, {}});
     CHECK(sectors.assignEntity(world, station, secA));
 
     auto scout = world.createEntity();
     world.add<cyorbe::PersistentId>(scout, 50002ULL);
-    world.add<cyorbe::WorldTransform>(scout, cyorbe::Double3{5200.0, 0.0, -1800.0});
+    world.add<cyorbe::WorldTransform>(scout, cyskalyr::DTransform::fromTranslation(cyskalyr::DVec3{5200.0, 0.0, -1800.0}));
     world.add<ShipStats>(scout, ShipStats{"Scout", 40, 20, 80.0f, {1}});
     // Cross-sector reference: scout in secB references station in secA!
     world.add<TargetLink>(scout, TargetLink{cyorbe::EntityRef{station, 50001ULL}, "home_base"});
@@ -385,7 +384,7 @@ void testNetworkDeltaSnapshotsAndRollback() {
         auto e = serverWorld.createEntity();
         serverWorld.add<cyorbe::ReplicatedTag>(e);
         serverWorld.add<cyorbe::NetworkId>(e, 1000ULL + i);
-        serverWorld.add<cyorbe::LocalTransform>(e, cyorbe::Double3{static_cast<double>(i) * 10.0, 0.0, 0.0});
+        serverWorld.add<cyorbe::LocalTransform>(e, cyskalyr::DTransform::fromTranslation(cyskalyr::DVec3{static_cast<double>(i) * 10.0, 0.0, 0.0}));
         serverWorld.add<ShipStats>(e, ShipStats{"Fighter_" + std::to_string(i), 50, 30, 40.0f, {1, 2}});
         serverEnts.push_back(e);
     }
@@ -403,7 +402,7 @@ void testNetworkDeltaSnapshotsAndRollback() {
     CHECK(replicator.applyDeltaSnapshot(clientWorld, emptyDelta.value(), clientState).ok());
 
     // 3. Modify ONLY 2 entities -> tiny bit-packed delta packet!
-    serverWorld.getMut<cyorbe::LocalTransform>(serverEnts[5])->position.x = 777.5;
+    serverWorld.getMut<cyorbe::LocalTransform>(serverEnts[5])->translation.x = 777.5;
     serverWorld.getMut<ShipStats>(serverEnts[10])->armor = 88;
 
     auto smallDelta = replicator.buildDeltaSnapshot(serverWorld, serverBaseline, 3ULL);
@@ -413,7 +412,7 @@ void testNetworkDeltaSnapshotsAndRollback() {
 
     const auto clientE5 = clientState.netToLocal[1005ULL];
     const auto clientE10 = clientState.netToLocal[1010ULL];
-    CHECK(clientWorld.get<cyorbe::LocalTransform>(clientE5)->position.x == 777.5);
+    CHECK(clientWorld.get<cyorbe::LocalTransform>(clientE5)->translation.x == 777.5);
     CHECK(clientWorld.get<ShipStats>(clientE10)->armor == 88);
     CHECK(clientWorld.get<ShipStats>(clientE10)->name == "Fighter_10");
 
@@ -434,7 +433,7 @@ void testNetworkDeltaSnapshotsAndRollback() {
     for (uint32_t i = 0u; i < 20u; ++i) {
         auto e = simWorld.createEntity();
         simWorld.add<cyorbe::RollbackStateTag>(e);
-        simWorld.add<cyorbe::LocalTransform>(e, cyorbe::Double3{static_cast<double>(i), 0.0, 0.0});
+        simWorld.add<cyorbe::LocalTransform>(e, cyskalyr::DTransform::fromTranslation(cyskalyr::DVec3{static_cast<double>(i), 0.0, 0.0}));
         simWorld.add<ShipStats>(e, ShipStats{"Unit", 100, 50, 10.0f, {1}});
         actors.push_back(e);
     }
@@ -442,7 +441,7 @@ void testNetworkDeltaSnapshotsAndRollback() {
     auto stepSimulation = [&](uint64_t tick) {
         simWorld.query<cyorbe::Write<cyorbe::LocalTransform>, cyorbe::Write<ShipStats>>().each(
             [&](cyorbe::LocalTransform& lt, ShipStats& st) {
-                lt.position.x += static_cast<double>(st.speed) * 0.1;
+                lt.translation.x += static_cast<double>(st.speed) * 0.1;
                 if ((tick % 3ULL) == 0ULL) {
                     st.armor -= 1;
                 }
@@ -466,7 +465,7 @@ void testNetworkDeltaSnapshotsAndRollback() {
     // Spawn a mispredicted entity after tick 12 and corrupt state
     auto mispredicted = simWorld.createEntity();
     simWorld.add<cyorbe::RollbackStateTag>(mispredicted);
-    simWorld.getMut<cyorbe::LocalTransform>(actors[0])->position.x = -99999.0;
+    simWorld.getMut<cyorbe::LocalTransform>(actors[0])->translation.x = -99999.0;
 
     // Rollback to tick 12 -> bit-identical to original tick 12!
     CHECK(rollback.restoreTick(simWorld, 12ULL).ok());

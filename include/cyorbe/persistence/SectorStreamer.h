@@ -19,9 +19,9 @@ class ISectorStorageBackend {
 public:
     virtual ~ISectorStorageBackend() = default;
 
-    [[nodiscard]] virtual Status writeSector(SectorCoord coord, std::span<const uint8_t> data) = 0;
-    [[nodiscard]] virtual Expected<std::vector<uint8_t>> readSector(SectorCoord coord) = 0;
-    [[nodiscard]] virtual bool exists(SectorCoord coord) const = 0;
+    [[nodiscard]] virtual Status writeSector(cyskalyr::SectorCoord coord, std::span<const uint8_t> data) = 0;
+    [[nodiscard]] virtual Expected<std::vector<uint8_t>> readSector(cyskalyr::SectorCoord coord) = 0;
+    [[nodiscard]] virtual bool exists(cyskalyr::SectorCoord coord) const = 0;
 };
 
 /// Filesystem backend storing sectors as `<rootDir>/sector_<x>_<y>_<z>.cykive`.
@@ -29,10 +29,10 @@ class DiskSectorStorage final : public ISectorStorageBackend {
 public:
     explicit DiskSectorStorage(std::filesystem::path rootDir);
 
-    [[nodiscard]] std::filesystem::path sectorFilePath(SectorCoord coord) const;
-    [[nodiscard]] Status writeSector(SectorCoord coord, std::span<const uint8_t> data) override;
-    [[nodiscard]] Expected<std::vector<uint8_t>> readSector(SectorCoord coord) override;
-    [[nodiscard]] bool exists(SectorCoord coord) const override;
+    [[nodiscard]] std::filesystem::path sectorFilePath(cyskalyr::SectorCoord coord) const;
+    [[nodiscard]] Status writeSector(cyskalyr::SectorCoord coord, std::span<const uint8_t> data) override;
+    [[nodiscard]] Expected<std::vector<uint8_t>> readSector(cyskalyr::SectorCoord coord) override;
+    [[nodiscard]] bool exists(cyskalyr::SectorCoord coord) const override;
 
 private:
     std::filesystem::path rootDir_;
@@ -42,15 +42,15 @@ private:
 /// Thread-safe in-memory backend (ideal for fast unit tests, benchmarks, and network caches).
 class MemorySectorStorage final : public ISectorStorageBackend {
 public:
-    [[nodiscard]] Status writeSector(SectorCoord coord, std::span<const uint8_t> data) override;
-    [[nodiscard]] Expected<std::vector<uint8_t>> readSector(SectorCoord coord) override;
-    [[nodiscard]] bool exists(SectorCoord coord) const override;
+    [[nodiscard]] Status writeSector(cyskalyr::SectorCoord coord, std::span<const uint8_t> data) override;
+    [[nodiscard]] Expected<std::vector<uint8_t>> readSector(cyskalyr::SectorCoord coord) override;
+    [[nodiscard]] bool exists(cyskalyr::SectorCoord coord) const override;
 
     void clear();
 
 private:
     mutable std::mutex mutex_;
-    std::unordered_map<SectorCoord, std::vector<uint8_t>, SectorCoordHash> blobs_;
+    std::unordered_map<cyskalyr::SectorCoord, std::vector<uint8_t>, SectorCoordHash> blobs_;
 };
 
 /// Asynchronous LWC Sector Streamer:
@@ -68,17 +68,17 @@ public:
     [[nodiscard]] Status saveSector(
         const World& world,
         const SectorManager& sectors,
-        SectorCoord coord,
+        cyskalyr::SectorCoord coord,
         EntityRemapContext* globalRemap = nullptr);
 
     /// Starts asynchronous background loading of `coord` into an isolated StagingWorld.
-    void requestLoadSector(SectorCoord coord);
+    void requestLoadSector(cyskalyr::SectorCoord coord);
 
-    [[nodiscard]] bool isLoadPending(SectorCoord coord) const;
-    [[nodiscard]] bool isSectorReady(SectorCoord coord) const;
+    [[nodiscard]] bool isLoadPending(cyskalyr::SectorCoord coord) const;
+    [[nodiscard]] bool isSectorReady(cyskalyr::SectorCoord coord) const;
     void waitAll();
 
-    /// Merges all ready StagingWorlds into `targetWorld` in canonical SectorCoord order.
+    /// Merges all ready StagingWorlds into `targetWorld` in canonical cyskalyr::SectorCoord order.
     /// Returns total entities merged into `targetWorld`.
     [[nodiscard]] Expected<uint32_t> mergeReadySectors(
         World& targetWorld,
@@ -89,13 +89,13 @@ public:
     [[nodiscard]] Expected<uint32_t> unloadSector(
         World& world,
         SectorManager& sectors,
-        SectorCoord coord,
+        cyskalyr::SectorCoord coord,
         bool saveBeforeUnload = false,
         EntityRemapContext* globalRemap = nullptr);
 
 private:
     struct StagedSector {
-        SectorCoord coord{};
+        cyskalyr::SectorCoord coord{};
         std::unique_ptr<World> stagingWorld;
         EntityRemapContext stagingRemap;
         Status status{Status::success()};
@@ -111,7 +111,7 @@ private:
     ISectorStorageBackend* backend_{nullptr};
 
     mutable std::mutex mutex_;
-    std::unordered_map<SectorCoord, std::future<StagedSector>, SectorCoordHash> inFlight_;
+    std::unordered_map<cyskalyr::SectorCoord, std::future<StagedSector>, SectorCoordHash> inFlight_;
 };
 
 } // namespace cyorbe

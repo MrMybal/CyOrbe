@@ -9,6 +9,11 @@
 
 namespace cyorbe {
 
+/// Version of the instance override patch (savePrefabOverrides / applyPrefabOverrides). Version 2
+/// (CyOrbe 0.2): CySkalyr types, centimetres, +X forward, +Y right, +Z up. Other versions are refused
+/// (StatusCode::Unsupported). Prefab assets themselves are world documents (kWorldFormatVersion).
+inline constexpr uint32_t kPrefabOverridePatchVersion = 2u;
+
 /// Persisted Prefab asset and DeltaCodec-compressed instance override patch.
 class PrefabAsset {
 public:

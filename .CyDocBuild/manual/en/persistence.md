@@ -4,16 +4,18 @@ title: Persistence, streaming and replication
 description: Register persistent data, load sectors and manage snapshots with optional CyKive support.
 section: Optional modules
 order: 30
-revision: 1
+revision: 2
 ---
 
 ## Enable the module {#setup}
+
+**`CyOrbe::CyKive` is frozen** until CyKive ships its CySkalyr adapter: the `cykive::TypeSchema` of `cyskalyr::DVec3` (`"CySkalyr.DVec3"`: 1 x, 2 y, 3 z), `cyskalyr::DQuat` (`"CySkalyr.DQuat"`: 1 x, 2 y, 3 z, 4 w, `w` = 1.0 by default) and `cyskalyr::SectorCoord` (`"CySkalyr.SectorCoord"`: 1 x, 2 y, 3 z), all version 1, shared by every Cyngine library. Its sources stay in the repository and are not compiled. CMake lifts the freeze by itself once the installed CyKive exports the target `CyKive::CySkalyr` (CyKive built with `CYKIVE_WITH_CYSKALYR`, header `cykive/reflect/CySkalyrAdapters.h`) and a trial compilation confirms the canonical form; `CyOrbe.FormatBytesRegression` then compares every format with the bytes recorded before the freeze (`tests/data/format-v2`). Until then `-DCYORBE_ENABLE_CYKIVE=ON` stops with that explanation, and `AUTO` builds Core and CAbi only.
 
 Build with an installed CyKive package and `CYORBE_ENABLE_CYKIVE=ON`, then link `CyOrbe::CyKive`. Include the specific public headers under `cyorbe/persistence/`. Core and the C interface remain usable without this module. See [build configuration](doc:build#cykive).
 
 ## Register and save data {#serialization}
 
-Create a `PersistenceRegistry` and register the component types that need serialization, with their `cykive::TypeSchema<T>` descriptions. Register tags separately. Keep the registry alive for serializers and other objects that reference it. Stable field IDs and schema versions are part of the file format; register migrations for older data through `registry.migrations()`.
+Create a `PersistenceRegistry` and register the component types that need serialization, with their `cykive::TypeSchema<T>` descriptions. Register tags separately. Keep the registry alive for serializers and other objects that reference it. Stable field IDs and schema versions are part of the file format; register migrations for older data of your own components through `registry.migrations()`. World documents carry `kWorldFormatVersion` (2 since CyOrbe 0.2), prefab override patches `kPrefabOverridePatchVersion` (2) and replication packets a header with `kReplicationProtocolVersion` (2). Any other version, including the data of CyOrbe 0.1, is refused with `StatusCode::Unsupported` and a message that names it: export such data again.
 
 `WorldSerializer` provides these public operations:
 

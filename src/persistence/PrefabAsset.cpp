@@ -1,6 +1,7 @@
 #include "cyorbe/persistence/PrefabAsset.h"
 
 #include <algorithm>
+#include <string>
 #include <unordered_set>
 
 namespace cyorbe {
@@ -15,7 +16,7 @@ struct ComponentOverrideEntry {
 };
 
 struct PrefabOverridePatchDoc {
-    uint32_t formatVersion{1};
+    uint32_t formatVersion{kPrefabOverridePatchVersion};
     std::vector<ComponentOverrideEntry> overrides;
     std::vector<std::string> addedTags;
     std::vector<std::string> removedTags;
@@ -217,6 +218,13 @@ Status PrefabAsset::applyInstanceOverrides(
         return Status::error(StatusCode::InvalidState, docRes.status().toString());
     }
     const auto& doc = docRes.value();
+    if (doc.formatVersion != kPrefabOverridePatchVersion) {
+        return Status::error(StatusCode::Unsupported,
+                             "Unsupported CyOrbe prefab override patch version " + std::to_string(doc.formatVersion) +
+                                 ": this CyOrbe reads version " + std::to_string(kPrefabOverridePatchVersion) +
+                                 " only (CyOrbe 0.2: CySkalyr types, centimetres, +X forward, +Y right, +Z up). "
+                                 "Patches saved by CyOrbe 0.1 (version 1) are not converted: save them again.");
+    }
 
     cykive::DeltaOptions dOpts{};
     dOpts.deterministic = true;

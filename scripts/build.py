@@ -11,6 +11,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import deps
+
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -50,18 +52,19 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Configure, build, and optionally install CyOrbe.")
     parser.add_argument(
         "--preset",
-        choices=["debug", "release", "asan"],
+        choices=["debug", "release", "asan", "shared"],
         default="release",
-        help="CMake preset to build (default: release)",
+        help="CMake preset to build (default: release; 'shared' links the shared CySkalyr and CySokl)",
     )
     parser.add_argument("--install", action="store_true", help="Run cmake --install after building")
     parser.add_argument("--install-prefix", type=str, default=None, help="Custom install prefix")
     parser.add_argument("--cykive-prefix", type=str, default=None, help="Path to CyKive install prefix")
     args = parser.parse_args()
 
-    cfg_cmd = ["cmake", "--preset", args.preset]
-    if args.cykive_prefix:
-        cfg_cmd.extend([f"-DCMAKE_PREFIX_PATH={Path(args.cykive_prefix).resolve()}", "-DCYORBE_ENABLE_CYKIVE=ON"])
+    # CySkalyr + CySokl packages matching the preset (built into build/deps/ for debug and asan).
+    cfg_cmd = ["cmake", "--preset", args.preset, deps.prefix_path_arg(deps.prefix_path(args.preset, args.cykive_prefix))]
+    # Always pass the setting (a cached value must not leak in from an earlier run).
+    cfg_cmd.append("-DCYORBE_ENABLE_CYKIVE=ON" if args.cykive_prefix else "-DCYORBE_ENABLE_CYKIVE=AUTO")
     run_cmd(cfg_cmd)
     run_cmd(["cmake", "--build", "--preset", args.preset])
 

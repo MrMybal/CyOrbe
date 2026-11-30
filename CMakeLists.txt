@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(CyOrbe
-    VERSION 0.1.0
+    VERSION 0.2.0
     DESCRIPTION "Data-oriented C++20 Entity Component System and World Manager for Cyngine"
     LANGUAGES CXX C
 )
@@ -22,17 +22,44 @@ set(CYORBE_ENABLE_CYKIVE "AUTO" CACHE STRING "Enable CyOrbe::CyKive persistence 
 set_property(CACHE CYORBE_ENABLE_CYKIVE PROPERTY STRINGS AUTO ON OFF)
 
 # ------------------------------------------------------------------------------
-# Detect optional CyKive early so compiler options stay 100% consistent across all targets
+# CySkalyr: the shared maths library of Cyngine (brings CySokl 0.2 through find_dependency).
+# CySkalyr::CySkalyr propagates C++20, CySokl::CySokl and -ffp-contract=off (GCC / Clang).
+# Static or shared is decided by the package found (scripts/deps.py picks it per preset).
 # ------------------------------------------------------------------------------
+find_package(CySkalyr 0.6 CONFIG REQUIRED)
+
+# ------------------------------------------------------------------------------
+# Detect optional CyKive early so compiler options stay 100% consistent across all targets.
+# CyOrbe::CyKive is built only when CyKive also provides its CySkalyr adapter (the shared
+# cykive::TypeSchema of the cyskalyr:: types): see cmake/CyKiveCySkalyrAdapter.cmake.
+# ------------------------------------------------------------------------------
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/CyKiveCySkalyrAdapter.cmake")
 set(CYORBE_WITH_CYKIVE OFF)
 if(NOT CYORBE_ENABLE_CYKIVE STREQUAL "OFF" AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/persistence/WorldSerializer.cpp")
     if(CYORBE_ENABLE_CYKIVE STREQUAL "ON")
         find_package(CyKive CONFIG REQUIRED)
-        set(CYORBE_WITH_CYKIVE ON)
     else()
         find_package(CyKive CONFIG QUIET)
-        if(CyKive_FOUND)
+    endif()
+    if(CyKive_FOUND)
+        cyorbe_find_cykive_cyskalyr_adapter(_cyorbe_adapter_usable _cyorbe_adapter_problem)
+        if(_cyorbe_adapter_usable)
             set(CYORBE_WITH_CYKIVE ON)
+            message(STATUS "CyOrbe::CyKive enabled with CyKive's CySkalyr adapter (${CYORBE_CYKIVE_ADAPTER_TARGET}, ${CYORBE_CYKIVE_ADAPTER_HEADER})")
+        else()
+            set(_cyorbe_frozen_message
+                "CyOrbe::CyKive is frozen: ${_cyorbe_adapter_problem}.\n"
+                "CyOrbe's persistence (world documents, prefab assets and patches, sector files, replication, "
+                "rollback) stores CySkalyr types and waits for CyKive's CySkalyr adapter: ${CYORBE_CYKIVE_ADAPTER_EXPECTED}. "
+                "Install a CyKive that ships it: CyOrbe::CyKive is then built without any change here, and "
+                "CyOrbe.FormatBytesRegression checks its bytes against tests/data/format-v2. "
+                "Until then configure with -DCYORBE_ENABLE_CYKIVE=OFF (Core and CAbi do not need CyKive).")
+            string(JOIN "" _cyorbe_frozen_message ${_cyorbe_frozen_message})
+            if(CYORBE_ENABLE_CYKIVE STREQUAL "ON")
+                message(FATAL_ERROR "${_cyorbe_frozen_message}")
+            else()
+                message(WARNING "${_cyorbe_frozen_message}")
+            endif()
         endif()
     endif()
 endif()
@@ -52,13 +79,13 @@ function(cyorbe_apply_compile_options target_name)
         )
         if(CYORBE_SANITIZE_ADDRESS)
             target_compile_options(${target_name} PRIVATE /fsanitize=address /Zi)
-            if(CYORBE_WITH_CYKIVE)
-                # Match non-ASan installed CyKive static libraries on MSVC
-                target_compile_definitions(${target_name} PRIVATE
-                    _DISABLE_VECTOR_ANNOTATION
-                    _DISABLE_STRING_ANNOTATION
-                )
-            endif()
+            # Every library of an MSVC ASan process must agree on the STL container annotations: the
+            # installed CyKive is not instrumented, and scripts/deps.py builds the ASan CySokl and
+            # CySkalyr with the annotations off (MSVC_ASAN_DEFINES). Off here too, with or without CyKive.
+            target_compile_definitions(${target_name} PRIVATE
+                _DISABLE_VECTOR_ANNOTATION
+                _DISABLE_STRING_ANNOTATION
+            )
         endif()
     else()
         target_compile_options(${target_name} PRIVATE
@@ -78,8 +105,20 @@ function(cyorbe_apply_compile_options target_name)
     endif()
 endfunction()
 
+# Copies the DLLs an executable needs (shared CySkalyr / CySokl) next to it, so that tests,
+# examples and measurements run from the build tree. Does nothing with static packages.
+function(cyorbe_copy_runtime_dlls target_name)
+    if(WIN32)
+        add_custom_command(TARGET ${target_name} POST_BUILD
+            COMMAND "$<IF:$<BOOL:$<TARGET_RUNTIME_DLLS:${target_name}>>,${CMAKE_COMMAND};-E;copy_if_different;$<TARGET_RUNTIME_DLLS:${target_name}>;$<TARGET_FILE_DIR:${target_name}>,${CMAKE_COMMAND};-E;true>"
+            COMMAND_EXPAND_LISTS
+            VERBATIM
+        )
+    endif()
+endfunction()
+
 # ------------------------------------------------------------------------------
-# CyOrbe::Core (100% standalone, zero external dependencies)
+# CyOrbe::Core (static library; links CySkalyr::CySkalyr, which brings CySokl::CySokl)
 # ------------------------------------------------------------------------------
 set(CYORBE_CORE_SOURCES
     src/core/Version.cpp
@@ -118,6 +157,8 @@ target_include_directories(CyOrbeCore
 )
 
 cyorbe_apply_compile_options(CyOrbeCore)
+
+target_link_libraries(CyOrbeCore PUBLIC CySkalyr::CySkalyr)
 
 if(NOT WIN32 AND NOT ANDROID)
     find_package(Threads REQUIRED)
@@ -176,9 +217,17 @@ if(CYORBE_WITH_CYKIVE)
         OUTPUT_NAME cyorbe_cykive
     )
 
+    # cyorbe/persistence/CyKiveCySkalyrAdapter.h includes the header of CyKive::CySkalyr.
+    set(CYORBE_GENERATED_INCLUDE_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/include")
+    configure_file(cmake/CyKiveCySkalyrAdapter.h.in
+        "${CYORBE_GENERATED_INCLUDE_DIR}/cyorbe/persistence/CyKiveCySkalyrAdapter.h" @ONLY)
+    install(FILES "${CYORBE_GENERATED_INCLUDE_DIR}/cyorbe/persistence/CyKiveCySkalyrAdapter.h"
+        DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/cyorbe/persistence")
+
     target_include_directories(CyOrbeCyKive
         PUBLIC
             $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+            $<BUILD_INTERFACE:${CYORBE_GENERATED_INCLUDE_DIR}>
             $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
     )
 
@@ -186,6 +235,7 @@ if(CYORBE_WITH_CYKIVE)
         PUBLIC
             CyOrbe::Core
             CyKive::CyKive
+            ${CYORBE_CYKIVE_ADAPTER_TARGET}
     )
 
     cyorbe_apply_compile_options(CyOrbeCyKive)
@@ -232,6 +282,11 @@ if(CYORBE_BUILD_TESTS)
     cyorbe_apply_compile_options(CyOrbeSchedulerDeterminismTests)
     add_test(NAME CyOrbe.SchedulerDeterminismRegression COMMAND CyOrbeSchedulerDeterminismTests)
 
+    add_executable(CyOrbeCySkalyrLinkTests tests/CySkalyrLink.cpp)
+    target_link_libraries(CyOrbeCySkalyrLinkTests PRIVATE CyOrbe::Core)
+    cyorbe_apply_compile_options(CyOrbeCySkalyrLinkTests)
+    add_test(NAME CyOrbe.CySkalyrLink COMMAND CyOrbeCySkalyrLinkTests)
+
     if(CYORBE_BUILD_CABI)
         add_executable(CyOrbeCAbiTests tests/CAbiRegression.c)
         target_link_libraries(CyOrbeCAbiTests PRIVATE CyOrbe::CAbi)
@@ -260,6 +315,18 @@ if(CYORBE_BUILD_TESTS)
         target_link_libraries(CyOrbeCyKivePersistenceTests PRIVATE CyOrbe::CyKive)
         cyorbe_apply_compile_options(CyOrbeCyKivePersistenceTests)
         add_test(NAME CyOrbe.CyKivePersistenceRegression COMMAND CyOrbeCyKivePersistenceTests)
+
+        add_executable(CyOrbeFormatVersionTests tests/FormatVersionRegression.cpp)
+        target_link_libraries(CyOrbeFormatVersionTests PRIVATE CyOrbe::CyKive)
+        cyorbe_apply_compile_options(CyOrbeFormatVersionTests)
+        add_test(NAME CyOrbe.FormatVersionRegression COMMAND CyOrbeFormatVersionTests)
+
+        add_executable(CyOrbeFormatBytesTests tests/FormatBytesRegression.cpp)
+        target_link_libraries(CyOrbeFormatBytesTests PRIVATE CyOrbe::CyKive)
+        target_compile_definitions(CyOrbeFormatBytesTests PRIVATE
+            CYORBE_FORMAT_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/data/format-v2")
+        cyorbe_apply_compile_options(CyOrbeFormatBytesTests)
+        add_test(NAME CyOrbe.FormatBytesRegression COMMAND CyOrbeFormatBytesTests)
     endif()
 endif()
 
@@ -298,6 +365,16 @@ if(CYORBE_BUILD_EXAMPLES)
         cyorbe_apply_compile_options(CyOrbeExampleCAbi)
     endif()
 endif()
+
+foreach(_cyorbe_exe IN ITEMS
+        CyOrbeContractsTests CyOrbeArchetypeQueryTests CyOrbeRelationsPrefabTests
+        CyOrbeSchedulerDeterminismTests CyOrbeCySkalyrLinkTests CyOrbeCAbiTests CyOrbeCyKivePersistenceTests
+        CyOrbeFormatVersionTests CyOrbeFormatBytesTests
+        CyOrbeMeasurements CyOrbeExampleBasic CyOrbeExampleScheduler CyOrbeExamplePrefabs CyOrbeExampleCAbi)
+    if(TARGET ${_cyorbe_exe})
+        cyorbe_copy_runtime_dlls(${_cyorbe_exe})
+    endif()
+endforeach()
 
 # ------------------------------------------------------------------------------
 # Install & Package Export

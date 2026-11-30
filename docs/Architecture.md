@@ -1,15 +1,21 @@
 # CyOrbe Architecture
 
-CyOrbe is structured as a layered set of static CMake libraries with strict dependency boundaries:
+CyOrbe is structured as a layered set of static CMake libraries with strict dependency boundaries. Its maths come from CySkalyr 0.6, the maths library shared by every Cyngine library (which itself builds on CySokl 0.2):
 
 ```text
-                       CyOrbe::Core (0 dependencies, C++20 STL)
+                 CySokl 0.2  ->  CySkalyr 0.6  (types, conventions, deterministic results)
+                                     |
+                       CyOrbe::Core (C++20 STL + CySkalyr::CySkalyr)
                       /       |        |        |        \
              CyOrbe::CAbi   CyOrbe::CyKive*  Cyveyl   Cyphys   CyDSP / CyGameSDK
              (C99/C11 ABI)  (Milestone 4)   (GPU)    (Physics) (Audio / Editor)
 ```
 
 *`CyOrbe::CyKive` is an opt-in target activated automatically once `CyKive::CyKive` (Milestone 5+) is installed.*
+
+## Conventions
+
+Every Cyngine library shares one frame: **+X forward, +Y right, +Z up, left-handed, 1 unit = 1 cm**. Quaternions are `(x, y, z, w)` with the Hamilton product (`a * b` applies `b` first); a transform scales, then rotates, then translates. World transforms are f64 and every result is the same bits on every machine (see [SchedulerAndDeterminism.md](SchedulerAndDeterminism.md)).
 
 ## Core Modules
 
@@ -27,14 +33,14 @@ CyOrbe is structured as a layered set of static CMake libraries with strict depe
 3. **`cyorbe/query/`**:
    - `QueryCache.h`: thread-safe (`std::shared_mutex`) incremental archetype cache.
    - `Query.h`: `QueryBuilder` supporting `Read<T>`, `Write<T>`, `With<T>`, `Without<T>`, `Changed<T>`, `each`, `eachChunk`, and `parallelEachChunk`.
-   - `Hierarchy.h`: topological depth-sorted `Hierarchy` for parallel level-by-level LWC `double3` transform propagation.
+   - `Hierarchy.h`: `LocalTransform` / `WorldTransform` (both `cyskalyr::DTransform`, f64) and the topological depth-sorted `Hierarchy` for parallel level-by-level propagation (`world = parentWorld * local`).
 4. **`cyorbe/schedule/`**:
    - `Observer.h`: `OnAdd<T>`, `OnRemove<T>`, `OnSet<T>` with immediate and deferred sync-point flushing.
    - `CommandBuffer.h`: per-worker 16 KB block linear arena `ThreadCommandBuffer` + canonical sorted `CommandBufferSet::playback()`.
    - `Phase.h`, `Scheduler.h`: automatic Read/Write conflict DAG grouped into parallel stages across ordered phases.
 5. **`cyorbe/world/`**:
    - `Prefab.h`: in-memory hierarchical Prefabs, `InstanceOf` instantiation, local overrides, and automatic propagation.
-   - `SectorManager.h`: in-memory LWC `int64x3` sector management backed by fragmenting `InSector` relations.
+   - `SectorManager.h`: in-memory sectors (`cyskalyr::SectorCoord`, i64 x 3, `cyskalyr::sectorOf`, 65 536 cm cubes by default) backed by fragmenting `InSector` relations.
    - `World.h`: unified façade + canonical `stateHash64()`.
 6. **`cyorbe/c_api/`**:
    - `cyorbe_c.h`: pure C99/C11 ABI (`CyOrbe::CAbi`) for scripting & FFI hosts.

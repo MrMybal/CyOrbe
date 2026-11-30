@@ -42,6 +42,14 @@
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
         "CYORBE_SANITIZE_ADDRESS": "ON"
       }
+    },
+    {
+      "name": "shared",
+      "displayName": "Release, shared CySkalyr and CySokl (Ninja)",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
     }
   ],
   "buildPresets": [
@@ -56,6 +64,10 @@
     {
       "name": "asan",
       "configurePreset": "asan"
+    },
+    {
+      "name": "shared",
+      "configurePreset": "shared"
     }
   ],
   "testPresets": [
@@ -76,6 +88,13 @@
     {
       "name": "asan",
       "configurePreset": "asan",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "shared",
+      "configurePreset": "shared",
       "output": {
         "outputOnFailure": true
       }

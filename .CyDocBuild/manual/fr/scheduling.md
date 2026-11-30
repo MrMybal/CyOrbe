@@ -4,7 +4,7 @@ title: Systèmes, commandes et observateurs
 description: Déclarez les conflits d'accès et synchronisez les changements structurels de façon déterministe.
 section: Exécution
 order: 20
-sourceRevision: 1
+sourceRevision: 2
 ---
 
 ## Enregistrer les systèmes {#systems}
@@ -18,7 +18,7 @@ scheduler.addSystem("Move", cyorbe::Phase::Update)
     .run([](cyorbe::SystemContext& ctx) {
         ctx.world.query<cyorbe::Write<cyorbe::LocalTransform>>()
             .each([&](cyorbe::LocalTransform& t) {
-                t.position.x += ctx.deltaTime;
+                t.translation.x += ctx.deltaTime; // 1 cm per second
             });
     });
 cyorbe::WorkStealingJobSystem jobs(4u);

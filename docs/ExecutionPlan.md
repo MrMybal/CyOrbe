@@ -8,6 +8,8 @@
 
 ## 1. Vision & Positionnement dans l'écosystème Cyngine
 
+> Plan d'exécution historique de CyOrbe 0.1.0. Depuis la 0.2.0, les types mathématiques (`Double3`, `Quat`, `SectorCoord`) sont ceux de CySkalyr : voir [VERSION.fr.md](../VERSION.fr.md).
+
 **CyOrbe** est un moteur **ECS (Entity Component System) C++20 standalone (licence MIT)** orienté données, conçu pour orchestrer des **millions d'entités**, des **mondes géants streamés par secteurs LWC** et l'intégration propre de tous les piliers de **Cyngine** :
 
 * **Colonne vertébrale découplée** :

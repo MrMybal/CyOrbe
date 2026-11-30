@@ -13,13 +13,13 @@ namespace cyorbe {
 
 DiskSectorStorage::DiskSectorStorage(std::filesystem::path rootDir) : rootDir_(std::move(rootDir)) {}
 
-std::filesystem::path DiskSectorStorage::sectorFilePath(SectorCoord coord) const {
+std::filesystem::path DiskSectorStorage::sectorFilePath(cyskalyr::SectorCoord coord) const {
     const std::string name = "sector_" + std::to_string(coord.x) + "_" + std::to_string(coord.y) +
                              "_" + std::to_string(coord.z) + ".cykive";
     return rootDir_ / name;
 }
 
-Status DiskSectorStorage::writeSector(SectorCoord coord, std::span<const uint8_t> data) {
+Status DiskSectorStorage::writeSector(cyskalyr::SectorCoord coord, std::span<const uint8_t> data) {
     std::lock_guard<std::mutex> lock(mutex_);
     std::error_code ec;
     std::filesystem::create_directories(rootDir_, ec);
@@ -40,7 +40,7 @@ Status DiskSectorStorage::writeSector(SectorCoord coord, std::span<const uint8_t
     return Status::success();
 }
 
-Expected<std::vector<uint8_t>> DiskSectorStorage::readSector(SectorCoord coord) {
+Expected<std::vector<uint8_t>> DiskSectorStorage::readSector(cyskalyr::SectorCoord coord) {
     std::lock_guard<std::mutex> lock(mutex_);
     const auto path = sectorFilePath(coord);
     std::ifstream ifs(path, std::ios::binary | std::ios::ate);
@@ -62,7 +62,7 @@ Expected<std::vector<uint8_t>> DiskSectorStorage::readSector(SectorCoord coord) 
     return bytes;
 }
 
-bool DiskSectorStorage::exists(SectorCoord coord) const {
+bool DiskSectorStorage::exists(cyskalyr::SectorCoord coord) const {
     std::lock_guard<std::mutex> lock(mutex_);
     std::error_code ec;
     return std::filesystem::exists(sectorFilePath(coord), ec);
@@ -72,13 +72,13 @@ bool DiskSectorStorage::exists(SectorCoord coord) const {
 // MemorySectorStorage
 // =============================================================================
 
-Status MemorySectorStorage::writeSector(SectorCoord coord, std::span<const uint8_t> data) {
+Status MemorySectorStorage::writeSector(cyskalyr::SectorCoord coord, std::span<const uint8_t> data) {
     std::lock_guard<std::mutex> lock(mutex_);
     blobs_[coord].assign(data.begin(), data.end());
     return Status::success();
 }
 
-Expected<std::vector<uint8_t>> MemorySectorStorage::readSector(SectorCoord coord) {
+Expected<std::vector<uint8_t>> MemorySectorStorage::readSector(cyskalyr::SectorCoord coord) {
     std::lock_guard<std::mutex> lock(mutex_);
     auto it = blobs_.find(coord);
     if (it == blobs_.end()) {
@@ -87,7 +87,7 @@ Expected<std::vector<uint8_t>> MemorySectorStorage::readSector(SectorCoord coord
     return it->second;
 }
 
-bool MemorySectorStorage::exists(SectorCoord coord) const {
+bool MemorySectorStorage::exists(cyskalyr::SectorCoord coord) const {
     std::lock_guard<std::mutex> lock(mutex_);
     return blobs_.find(coord) != blobs_.end();
 }
@@ -112,7 +112,7 @@ SectorStreamer::~SectorStreamer() {
 Status SectorStreamer::saveSector(
     const World& world,
     const SectorManager& sectors,
-    SectorCoord coord,
+    cyskalyr::SectorCoord coord,
     EntityRemapContext* globalRemap) {
     const auto members = sectors.entitiesInSector(world, coord);
     std::unordered_set<uint32_t> memberSet;
@@ -136,7 +136,7 @@ Status SectorStreamer::saveSector(
     return backend_->writeSector(coord, bytesRes.value());
 }
 
-void SectorStreamer::requestLoadSector(SectorCoord coord) {
+void SectorStreamer::requestLoadSector(cyskalyr::SectorCoord coord) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (inFlight_.find(coord) != inFlight_.end()) {
         return;
@@ -167,12 +167,12 @@ void SectorStreamer::requestLoadSector(SectorCoord coord) {
     inFlight_.emplace(coord, std::move(fut));
 }
 
-bool SectorStreamer::isLoadPending(SectorCoord coord) const {
+bool SectorStreamer::isLoadPending(cyskalyr::SectorCoord coord) const {
     std::lock_guard<std::mutex> lock(mutex_);
     return inFlight_.find(coord) != inFlight_.end();
 }
 
-bool SectorStreamer::isSectorReady(SectorCoord coord) const {
+bool SectorStreamer::isSectorReady(cyskalyr::SectorCoord coord) const {
     std::lock_guard<std::mutex> lock(mutex_);
     auto it = inFlight_.find(coord);
     if (it == inFlight_.end()) {
@@ -278,7 +278,7 @@ Expected<uint32_t> SectorStreamer::mergeReadySectors(
     World& targetWorld,
     SectorManager& sectors,
     EntityRemapContext* globalRemap) {
-    std::vector<SectorCoord> readyCoords;
+    std::vector<cyskalyr::SectorCoord> readyCoords;
     std::vector<StagedSector> readySectors;
 
     {
@@ -288,11 +288,11 @@ Expected<uint32_t> SectorStreamer::mergeReadySectors(
                 readyCoords.push_back(coord);
             }
         }
-        // Canonical sort by SectorCoord for strict determinism!
+        // Canonical sort by cyskalyr::SectorCoord for strict determinism!
         std::sort(readyCoords.begin(), readyCoords.end());
 
         readySectors.reserve(readyCoords.size());
-        for (const SectorCoord& coord : readyCoords) {
+        for (const cyskalyr::SectorCoord& coord : readyCoords) {
             auto it = inFlight_.find(coord);
             readySectors.push_back(it->second.get());
             inFlight_.erase(it);
@@ -313,7 +313,7 @@ Expected<uint32_t> SectorStreamer::mergeReadySectors(
 Expected<uint32_t> SectorStreamer::unloadSector(
     World& world,
     SectorManager& sectors,
-    SectorCoord coord,
+    cyskalyr::SectorCoord coord,
     bool saveBeforeUnload,
     EntityRemapContext* globalRemap) {
     if (saveBeforeUnload) {

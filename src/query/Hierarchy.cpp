@@ -100,9 +100,7 @@ void Hierarchy::propagateTransforms(World& world, IJobSystem* jobSystem) {
                 const auto* local = static_cast<const LocalTransform*>(world.getRaw(e, localCid));
                 auto* wt = static_cast<WorldTransform*>(world.getMutRawNoOverride(e, worldCid));
                 if (local != nullptr && wt != nullptr) {
-                    wt->position = local->position;
-                    wt->rotation = local->rotation;
-                    wt->scale = local->scale;
+                    *wt = WorldTransform{*local}; // a root's local transform is its world transform
                 }
             }
         };
@@ -135,11 +133,9 @@ void Hierarchy::propagateTransforms(World& world, IJobSystem* jobSystem) {
                                            ? static_cast<const WorldTransform*>(world.getRaw(parent, worldCid))
                                            : nullptr;
                 if (parentWt != nullptr) {
-                    *wt = composeTransform(*parentWt, *local);
+                    *wt = WorldTransform{*parentWt * *local}; // cyskalyr::DTransform: applies local first
                 } else {
-                    wt->position = local->position;
-                    wt->rotation = local->rotation;
-                    wt->scale = local->scale;
+                    *wt = WorldTransform{*local};
                 }
             }
         };

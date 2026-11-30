@@ -3,31 +3,25 @@
 #include "cyorbe/storage/Relations.h"
 #include "cyorbe/world/World.h"
 
+#include <cyskalyr/lwc/Sectors.h>
+
 #include <algorithm>
-#include <cmath>
 
 namespace cyorbe {
 
 SectorManager::SectorManager(double sectorSize) noexcept
-    : sectorSize_(sectorSize > 0.0 ? sectorSize : 1024.0) {}
+    : sectorSize_(sectorSize > 0.0 ? sectorSize : cyskalyr::kDefaultSectorSize) {}
 
-SectorCoord SectorManager::worldToSector(const Double3& worldPos) const noexcept {
-    return SectorCoord{
-        static_cast<int64_t>(std::floor(worldPos.x / sectorSize_)),
-        static_cast<int64_t>(std::floor(worldPos.y / sectorSize_)),
-        static_cast<int64_t>(std::floor(worldPos.z / sectorSize_))
-    };
+// cyskalyr::sectorOf: floor(position / size) as i64, saturated at the ends of the range, 0 for NaN.
+cyskalyr::SectorCoord SectorManager::worldToSector(const cyskalyr::DVec3& worldPos) const noexcept {
+    return cyskalyr::sectorOf(worldPos, sectorSize_);
 }
 
-Double3 SectorManager::sectorOrigin(SectorCoord coord) const noexcept {
-    return Double3{
-        static_cast<double>(coord.x) * sectorSize_,
-        static_cast<double>(coord.y) * sectorSize_,
-        static_cast<double>(coord.z) * sectorSize_
-    };
+cyskalyr::DVec3 SectorManager::sectorOrigin(cyskalyr::SectorCoord coord) const noexcept {
+    return cyskalyr::sectorOrigin(coord, sectorSize_);
 }
 
-EntityId SectorManager::getOrCreateSector(World& world, SectorCoord coord) {
+EntityId SectorManager::getOrCreateSector(World& world, cyskalyr::SectorCoord coord) {
     if (auto it = sectors_.find(coord); it != sectors_.end()) {
         if (world.isAlive(it->second)) {
             return it->second;
@@ -41,14 +35,14 @@ EntityId SectorManager::getOrCreateSector(World& world, SectorCoord coord) {
     return sectorEnt;
 }
 
-EntityId SectorManager::findSector(SectorCoord coord) const noexcept {
+EntityId SectorManager::findSector(cyskalyr::SectorCoord coord) const noexcept {
     if (auto it = sectors_.find(coord); it != sectors_.end()) {
         return it->second;
     }
     return EntityId::null();
 }
 
-bool SectorManager::assignEntity(World& world, EntityId entity, SectorCoord coord) {
+bool SectorManager::assignEntity(World& world, EntityId entity, cyskalyr::SectorCoord coord) {
     if (!world.isAlive(entity)) {
         return false;
     }
@@ -59,14 +53,14 @@ bool SectorManager::assignEntity(World& world, EntityId entity, SectorCoord coor
 uint32_t SectorManager::syncEntitySectors(World& world) {
     struct MoveReq {
         EntityId entity;
-        SectorCoord coord;
+        cyskalyr::SectorCoord coord;
     };
     std::vector<MoveReq> moves;
 
     // Collect entities with WorldTransform (avoid mutating archetypes during query iteration)
     world.query<Read<WorldTransform>>().without<PrefabTag>().each(
         [&](EntityId e, const WorldTransform& wt) {
-            const SectorCoord targetCoord = worldToSector(wt.position);
+            const cyskalyr::SectorCoord targetCoord = worldToSector(wt.translation);
             const EntityId curSector = world.sectorOf(e);
             if (curSector.isValid()) {
                 const auto* info = world.get<SectorInfo>(curSector);
@@ -80,7 +74,7 @@ uint32_t SectorManager::syncEntitySectors(World& world) {
     // Also handle entities that have LocalTransform but no WorldTransform
     world.query<Read<LocalTransform>>().without<WorldTransform>().without<PrefabTag>().each(
         [&](EntityId e, const LocalTransform& lt) {
-            const SectorCoord targetCoord = worldToSector(lt.position);
+            const cyskalyr::SectorCoord targetCoord = worldToSector(lt.translation);
             const EntityId curSector = world.sectorOf(e);
             if (curSector.isValid()) {
                 const auto* info = world.get<SectorInfo>(curSector);
@@ -105,7 +99,7 @@ uint32_t SectorManager::syncEntitySectors(World& world) {
     return moved;
 }
 
-std::vector<EntityId> SectorManager::entitiesInSector(const World& world, SectorCoord coord) const {
+std::vector<EntityId> SectorManager::entitiesInSector(const World& world, cyskalyr::SectorCoord coord) const {
     const EntityId sectorEnt = findSector(coord);
     if (!sectorEnt.isValid() || !world.isAlive(sectorEnt)) {
         return {};
@@ -118,7 +112,7 @@ std::vector<EntityId> SectorManager::entitiesInSector(const World& world, Sector
     return result;
 }
 
-uint32_t SectorManager::unloadSector(World& world, SectorCoord coord, bool destroyEntities) {
+uint32_t SectorManager::unloadSector(World& world, cyskalyr::SectorCoord coord, bool destroyEntities) {
     auto it = sectors_.find(coord);
     if (it == sectors_.end()) {
         return 0u;
@@ -155,8 +149,8 @@ uint32_t SectorManager::unloadSector(World& world, SectorCoord coord, bool destr
     return count;
 }
 
-std::vector<SectorCoord> SectorManager::activeSectors() const {
-    std::vector<SectorCoord> coords;
+std::vector<cyskalyr::SectorCoord> SectorManager::activeSectors() const {
+    std::vector<cyskalyr::SectorCoord> coords;
     coords.reserve(sectors_.size());
     for (const auto& [coord, ent] : sectors_) {
         coords.push_back(coord);

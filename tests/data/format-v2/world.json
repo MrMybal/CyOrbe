@@ -1,0 +1,727 @@
+{
+  "__type": "cyorbe.WorldScene",
+  "entities": [
+    {
+      "components": {
+        "cyorbe.LocalTransform": {
+          "__type": "cyorbe.LocalTransform",
+          "__version": 2,
+          "rotation": {
+            "__type": "CySkalyr.DQuat",
+            "__version": 1,
+            "w": 1.0,
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "scale": {
+            "__type": "CySkalyr.DVec3",
+            "__version": 1,
+            "x": 1.0,
+            "y": 1.0,
+            "z": 1.0
+          },
+          "translation": {
+            "__type": "CySkalyr.DVec3",
+            "__version": 1,
+            "x": 0.0,
+            "y": -0.0,
+            "z": 42.0
+          }
+        },
+        "cyorbe.PersistentId": {
+          "__type": "cyorbe.PersistentId",
+          "__version": 1,
+          "uuid": 100
+        },
+        "cyorbe.WorldTransform": {
+          "__type": "cyorbe.WorldTransform",
+          "__version": 2,
+          "rotation": {
+            "__type": "CySkalyr.DQuat",
+            "__version": 1,
+            "w": 1.0,
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "scale": {
+            "__type": "CySkalyr.DVec3",
+            "__version": 1,
+            "x": 1.0,
+            "y": 1.0,
+            "z": 1.0
+          },
+          "translation": {
+            "__type": "CySkalyr.DVec3",
+            "__version": 1,
+            "x": 0.0,
+            "y": -0.0,
+            "z": 42.0
+          }
+        }
+      },
+      "flags": 0,
+      "persistentId": 100,
+      "relations": [
+        {
+          "relationId": 3,
+          "targetPersistentId": 108
+        }
+      ],
+      "tags": [
+        "cyorbe.ReplicatedTag"
+      ]
+    },
+    {
+      "components": {
+        "cyorbe.LocalTransform": {
+          "__type": "cyorbe.LocalTransform",
+          "__version": 2,
+          "rotation": {
+            "__type": "CySkalyr.DQuat",
+            "__version": 1,
+            "w": 0.8,
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.6
+          },
+          "scale": {
+            "__type": "CySkalyr.DVec3",
+            "__version": 1,
+            "x": 1.0,
+            "y": 2.0,
+            "z": 0.5
+          },
+          "translation": {
+            "__type": "CySkalyr.DVec3",
+            "__version": 1,
+            "x": 1000.5,
+            "y": -250.25,
+            "z": 43.0
+          }
+        },
+        "cyorbe.PersistentId": {
+          "__type": "cyorbe.PersistentId",
+          "__version": 1,
+          "uuid": 101
+        },
+        "cyorbe.WorldTransform": {
+          "__type": "cyorbe.WorldTransform",
+          "__version": 2,
+          "rotation": {
+            "__type": "CySkalyr.DQuat",
+            "__version": 1,
+            "w": 0.8,
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.6
+          },
+          "scale": {
+            "__type": "CySkalyr.DVec3",
+            "__version": 1,
+            "x": 1.0,
+            "y": 2.0,
+            "z": 0.5
+          },
+          "translation": {
+            "__type": "CySkalyr.DVec3",
+            "__version": 1,
+            "x": 1000.5,
+            "y": -250.25,
+            "z": 85.0
+          }
+        }
+      },
+      "flags": 0,
+      "persistentId": 101,
+      "relations": [
+        {
+          "relationId": 1,
+          "targetPersistentId": 100
+        },
+        {
+          "relationId": 3,
+          "targetPersistentId": 109
+        }
+      ],
+      "tags": [
+        "cyorbe.ReplicatedTag"
+      ]
+    },
+    {
+      "components": {
+        "cyorbe.LocalTransform": {
+          "__type": "cyorbe.LocalTransform",
+          "__version": 2,
+          "rotation": {
+            "__type": "CySkalyr.DQuat",
+            "__version": 1,
+            "w": 0.64,
+            "x": 0.48,
+            "y": 0.6,
+            "z": 0.0
+          },
+          "scale": {
+            "__type": "CySkalyr.DVec3",
+            "__version": 1,
+            "x": 1.0,
+            "y": 1.0,
+            "z": 0.5
+          },
+          "translation": {
+            "__type": "CySkalyr.DVec3",
+            "__version": 1,
+            "x": 2001.0,
+            "y": -500.5,
+            "z": 44.0
+          }
+        },
+        "cyorbe.PersistentId": {
+          "__type": "cyorbe.PersistentId",
+          "__version": 1,
+          "uuid": 102
+        },
+        "cyorbe.WorldTransform": {
+          "__type": "cyorbe.WorldTransform",
+          "__version": 2,
+          "rotation": {
+            "__type": "CySkalyr.DQuat",
+            "__version": 1,
+            "w": 0.512,
+            "x": 0.02400000000000002,
+            "y": 0.768,
+            "z": 0.384
+          },
+          "scale": {
+            "__type": "CySkalyr.DVec3",
+            "__version": 1,
+            "x": 1.0,
+            "y": 2.0,
+            "z": 0.25
+          },
+          "translation": {
+            "__type": "CySkalyr.DVec3",
+            "__version": 1,
+            "x": 2521.7400000000002,
+            "y": 1390.4300000000003,
+            "z": 107.0
+          }
+        }
+      },
+      "flags": 0,
+      "persistentId": 102,
+      "relations": [
+        {
+          "relationId": 1,
+          "targetPersistentId": 101
+        },
+        {
+          "relationId": 3,
+          "targetPersistentId": 108
+        }
+      ],
+      "tags": [
+        "cyorbe.ReplicatedTag"
+      ]
+    },
+    {
+      "components": {
+        "cyorbe.LocalTransform": {
+          "__type": "cyorbe.LocalTransform",
+          "__version": 2,
+          "rotation": {
+            "__type": "CySkalyr.DQuat",
+            "__version": 1,
+            "w": 0.6,
+            "x": 0.0,
+            "y": 0.8,
+            "z": 0.0
+          },
+          "scale": {
+            "__type": "CySkalyr.DVec3",
+            "__version": 1,
+            "x": 1.0,
+            "y": 2.0,
+            "z": 1.0
+          },
+          "translation": {
+            "__type": "CySkalyr.DVec3",
+            "__version": 1,
+            "x": 3001.5,
+            "y": -750.75,
+            "z": 45.0
+          }
+        },
+        "cyorbe.PersistentId": {
+          "__type": "cyorbe.PersistentId",
+          "__version": 1,
+          "uuid": 103
+        },
+        "cyorbe.WorldTransform": {
+          "__type": "cyorbe.WorldTransform",
+          "__version": 2,
+          "rotation": {
+            "__type": "CySkalyr.DQuat",
+            "__version": 1,
+            "w": -0.3072000000000001,
+            "x": -0.2928,
+            "y": 0.8704000000000001,
+            "z": 0.24960000000000002
+          },
+          "scale": {
+            "__type": "CySkalyr.DVec3",
+            "__version": 1,
+            "x": 1.0,
+            "y": 4.0,
+            "z": 0.25
+          },
+          "translation": {
+            "__type": "CySkalyr.DVec3",
+            "__version": 1,
+            "x": 1641.4654079999996,
+            "y": 1630.7142560000004,
+            "z": -3122.7076
+          }
+        }
+      },
+      "flags": 0,
+      "persistentId": 103,
+      "relations": [
+        {
+          "relationId": 1,
+          "targetPersistentId": 102
+        },
+        {
+          "relationId": 3,
+          "targetPersistentId": 110
+        }
+      ],
+      "tags": [
+        "cyorbe.ReplicatedTag"
+      ]
+    },
+    {
+      "components": {
+        "cyorbe.LocalTransform": {
+          "__type": "cyorbe.LocalTransform",
+          "__version": 2,
+          "rotation": {
+            "__type": "CySkalyr.DQuat",
+            "__version": 1,
+            "w": 1.0,
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "scale": {
+            "__type": "CySkalyr.DVec3",
+            "__version": 1,
+            "x": 1.0,
+            "y": 1.0,
+            "z": 0.5
+          },
+          "translation": {
+            "__type": "CySkalyr.DVec3",
+            "__version": 1,
+            "x": 70000.0,
+            "y": -131072.5,
+            "z": 3.0
+          }
+        },
+        "cyorbe.PersistentId": {
+          "__type": "cyorbe.PersistentId",
+          "__version": 1,
+          "uuid": 104
+        },
+        "cyorbe.WorldTransform": {
+          "__type": "cyorbe.WorldTransform",
+          "__version": 2,
+          "rotation": {
+            "__type": "CySkalyr.DQuat",
+            "__version": 1,
+            "w": 1.0,
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "scale": {
+            "__type": "CySkalyr.DVec3",
+            "__version": 1,
+            "x": 1.0,
+            "y": 1.0,
+            "z": 0.5
+          },
+          "translation": {
+            "__type": "CySkalyr.DVec3",
+            "__version": 1,
+            "x": 70000.0,
+            "y": -131072.5,
+            "z": 3.0
+          }
+        }
+      },
+      "flags": 0,
+      "persistentId": 104,
+      "relations": [
+        {
+          "relationId": 3,
+          "targetPersistentId": 111
+        }
+      ],
+      "tags": [
+        "cyorbe.ReplicatedTag"
+      ]
+    },
+    {
+      "components": {
+        "cyorbe.LocalTransform": {
+          "__type": "cyorbe.LocalTransform",
+          "__version": 2,
+          "rotation": {
+            "__type": "CySkalyr.DQuat",
+            "__version": 1,
+            "w": 0.8,
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.6
+          },
+          "scale": {
+            "__type": "CySkalyr.DVec3",
+            "__version": 1,
+            "x": 1.0,
+            "y": 2.0,
+            "z": 0.5
+          },
+          "translation": {
+            "__type": "CySkalyr.DVec3",
+            "__version": 1,
+            "x": 5002.5,
+            "y": -1251.25,
+            "z": 47.0
+          }
+        },
+        "cyorbe.PersistentId": {
+          "__type": "cyorbe.PersistentId",
+          "__version": 1,
+          "uuid": 105
+        },
+        "cyorbe.WorldTransform": {
+          "__type": "cyorbe.WorldTransform",
+          "__version": 2,
+          "rotation": {
+            "__type": "CySkalyr.DQuat",
+            "__version": 1,
+            "w": 0.8,
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.6
+          },
+          "scale": {
+            "__type": "CySkalyr.DVec3",
+            "__version": 1,
+            "x": 1.0,
+            "y": 2.0,
+            "z": 0.25
+          },
+          "translation": {
+            "__type": "CySkalyr.DVec3",
+            "__version": 1,
+            "x": 75002.5,
+            "y": -132323.75,
+            "z": 26.5
+          }
+        }
+      },
+      "flags": 0,
+      "persistentId": 105,
+      "relations": [
+        {
+          "relationId": 1,
+          "targetPersistentId": 104
+        },
+        {
+          "relationId": 3,
+          "targetPersistentId": 111
+        }
+      ],
+      "tags": [
+        "cyorbe.ReplicatedTag"
+      ]
+    },
+    {
+      "components": {
+        "cyorbe.LocalTransform": {
+          "__type": "cyorbe.LocalTransform",
+          "__version": 2,
+          "rotation": {
+            "__type": "CySkalyr.DQuat",
+            "__version": 1,
+            "w": 0.64,
+            "x": 0.48,
+            "y": 0.6,
+            "z": 0.0
+          },
+          "scale": {
+            "__type": "CySkalyr.DVec3",
+            "__version": 1,
+            "x": 1.0,
+            "y": 1.0,
+            "z": 1.0
+          },
+          "translation": {
+            "__type": "CySkalyr.DVec3",
+            "__version": 1,
+            "x": 6003.0,
+            "y": -1501.5,
+            "z": 48.0
+          }
+        },
+        "cyorbe.PersistentId": {
+          "__type": "cyorbe.PersistentId",
+          "__version": 1,
+          "uuid": 106
+        },
+        "cyorbe.WorldTransform": {
+          "__type": "cyorbe.WorldTransform",
+          "__version": 2,
+          "rotation": {
+            "__type": "CySkalyr.DQuat",
+            "__version": 1,
+            "w": 0.512,
+            "x": 0.02400000000000002,
+            "y": 0.768,
+            "z": 0.384
+          },
+          "scale": {
+            "__type": "CySkalyr.DVec3",
+            "__version": 1,
+            "x": 1.0,
+            "y": 2.0,
+            "z": 0.25
+          },
+          "translation": {
+            "__type": "CySkalyr.DVec3",
+            "__version": 1,
+            "x": 79566.22,
+            "y": -127401.71,
+            "z": 38.5
+          }
+        }
+      },
+      "flags": 0,
+      "persistentId": 106,
+      "relations": [
+        {
+          "relationId": 1,
+          "targetPersistentId": 105
+        },
+        {
+          "relationId": 3,
+          "targetPersistentId": 112
+        }
+      ],
+      "tags": [
+        "cyorbe.ReplicatedTag"
+      ]
+    },
+    {
+      "components": {
+        "cyorbe.LocalTransform": {
+          "__type": "cyorbe.LocalTransform",
+          "__version": 2,
+          "rotation": {
+            "__type": "CySkalyr.DQuat",
+            "__version": 1,
+            "w": 0.6,
+            "x": 0.0,
+            "y": 0.8,
+            "z": 0.0
+          },
+          "scale": {
+            "__type": "CySkalyr.DVec3",
+            "__version": 1,
+            "x": 1.0,
+            "y": 2.0,
+            "z": 0.5
+          },
+          "translation": {
+            "__type": "CySkalyr.DVec3",
+            "__version": 1,
+            "x": 7003.5,
+            "y": -1751.75,
+            "z": 49.0
+          }
+        },
+        "cyorbe.PersistentId": {
+          "__type": "cyorbe.PersistentId",
+          "__version": 1,
+          "uuid": 107
+        },
+        "cyorbe.WorldTransform": {
+          "__type": "cyorbe.WorldTransform",
+          "__version": 2,
+          "rotation": {
+            "__type": "CySkalyr.DQuat",
+            "__version": 1,
+            "w": -0.3072000000000001,
+            "x": -0.2928,
+            "y": 0.8704000000000001,
+            "z": 0.24960000000000002
+          },
+          "scale": {
+            "__type": "CySkalyr.DVec3",
+            "__version": 1,
+            "x": 1.0,
+            "y": 4.0,
+            "z": 0.125
+          },
+          "translation": {
+            "__type": "CySkalyr.DVec3",
+            "__version": 1,
+            "x": 77500.977856,
+            "y": -126848.960208,
+            "z": -7494.9532
+          }
+        }
+      },
+      "flags": 0,
+      "persistentId": 107,
+      "relations": [
+        {
+          "relationId": 1,
+          "targetPersistentId": 106
+        },
+        {
+          "relationId": 3,
+          "targetPersistentId": 113
+        }
+      ],
+      "tags": [
+        "cyorbe.ReplicatedTag"
+      ]
+    },
+    {
+      "components": {
+        "cyorbe.SectorInfo": {
+          "__type": "cyorbe.SectorInfo",
+          "__version": 1,
+          "coord": {
+            "__type": "CySkalyr.SectorCoord",
+            "__version": 1,
+            "x": 0,
+            "y": 0,
+            "z": 0
+          },
+          "state": 2
+        }
+      },
+      "flags": 32,
+      "persistentId": 108,
+      "relations": [],
+      "tags": []
+    },
+    {
+      "components": {
+        "cyorbe.SectorInfo": {
+          "__type": "cyorbe.SectorInfo",
+          "__version": 1,
+          "coord": {
+            "__type": "CySkalyr.SectorCoord",
+            "__version": 1,
+            "x": 0,
+            "y": -1,
+            "z": 0
+          },
+          "state": 2
+        }
+      },
+      "flags": 32,
+      "persistentId": 109,
+      "relations": [],
+      "tags": []
+    },
+    {
+      "components": {
+        "cyorbe.SectorInfo": {
+          "__type": "cyorbe.SectorInfo",
+          "__version": 1,
+          "coord": {
+            "__type": "CySkalyr.SectorCoord",
+            "__version": 1,
+            "x": 0,
+            "y": 0,
+            "z": -1
+          },
+          "state": 2
+        }
+      },
+      "flags": 32,
+      "persistentId": 110,
+      "relations": [],
+      "tags": []
+    },
+    {
+      "components": {
+        "cyorbe.SectorInfo": {
+          "__type": "cyorbe.SectorInfo",
+          "__version": 1,
+          "coord": {
+            "__type": "CySkalyr.SectorCoord",
+            "__version": 1,
+            "x": 1,
+            "y": -3,
+            "z": 0
+          },
+          "state": 2
+        }
+      },
+      "flags": 32,
+      "persistentId": 111,
+      "relations": [],
+      "tags": []
+    },
+    {
+      "components": {
+        "cyorbe.SectorInfo": {
+          "__type": "cyorbe.SectorInfo",
+          "__version": 1,
+          "coord": {
+            "__type": "CySkalyr.SectorCoord",
+            "__version": 1,
+            "x": 1,
+            "y": -2,
+            "z": 0
+          },
+          "state": 2
+        }
+      },
+      "flags": 32,
+      "persistentId": 112,
+      "relations": [],
+      "tags": []
+    },
+    {
+      "components": {
+        "cyorbe.SectorInfo": {
+          "__type": "cyorbe.SectorInfo",
+          "__version": 1,
+          "coord": {
+            "__type": "CySkalyr.SectorCoord",
+            "__version": 1,
+            "x": 1,
+            "y": -2,
+            "z": -1
+          },
+          "state": 2
+        }
+      },
+      "flags": 32,
+      "persistentId": 113,
+      "relations": [],
+      "tags": []
+    }
+  ],
+  "formatVersion": 2,
+  "worldTick": 1
+}

@@ -1,6 +1,7 @@
 #include "cyorbe/persistence/Replication.h"
 
 #include <algorithm>
+#include <string>
 #include <unordered_set>
 
 namespace cyorbe {
@@ -112,6 +113,12 @@ Expected<std::vector<uint8_t>> NetworkReplicator::buildDeltaSnapshot(
 
     // Encode bit-packed packet using CyKive::BitWriter
     cykive::BitWriter writer;
+    if (auto st = writer.writeBits(kReplicationPacketMagic, 32u); !st) {
+        return Status::error(StatusCode::InternalError, st.toString());
+    }
+    if (auto st = writer.writeBits(kReplicationProtocolVersion, 16u); !st) {
+        return Status::error(StatusCode::InternalError, st.toString());
+    }
     if (auto st = writer.writeBits(serverTick, 64u); !st) {
         return Status::error(StatusCode::InternalError, st.toString());
     }
@@ -200,6 +207,20 @@ Status NetworkReplicator::applyDeltaSnapshot(
     cykive::BitReader reader(packetBytes);
     cykive::DeltaOptions dOpts{};
     dOpts.deterministic = true;
+
+    uint64_t magic = 0ULL;
+    uint64_t protocolVersion = 0ULL;
+    if (!reader.readBits(32u, magic) || !reader.readBits(16u, protocolVersion) || magic != kReplicationPacketMagic) {
+        return Status::error(StatusCode::Unsupported,
+                             "Not a CyOrbe 0.2 replication packet: the header is missing (CyOrbe 0.1 packets have none "
+                             "and are not read). Server and clients must run the same CyOrbe protocol version.");
+    }
+    if (protocolVersion != kReplicationProtocolVersion) {
+        return Status::error(StatusCode::Unsupported,
+                             "Unsupported CyOrbe replication protocol version " + std::to_string(protocolVersion) +
+                                 ": this CyOrbe speaks version " + std::to_string(kReplicationProtocolVersion) +
+                                 " only. Server and clients must run the same CyOrbe protocol version.");
+    }
 
     uint64_t serverTick = 0ULL;
     if (auto st = reader.readBits(64u, serverTick); !st) {

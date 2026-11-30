@@ -4,6 +4,10 @@
 
 #include <cykive/CyKive.h>
 
+// cykive::TypeSchema of cyskalyr::DVec3, DQuat and SectorCoord: CyKive's CySkalyr adapter, found by
+// CMake (CyOrbe::CyKive is built only when CyKive provides it; see CMakeLists.txt).
+#include "cyorbe/persistence/CyKiveCySkalyrAdapter.h"
+
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -15,6 +19,12 @@
 #include <vector>
 
 namespace cyorbe {
+
+/// Version of the world document written by WorldSerializer (binary .cykive and JSON), also used by
+/// Prefab assets and sector files. Version 2 (CyOrbe 0.2): CySkalyr types, centimetres, +X forward,
+/// +Y right, +Z up. Any other version is refused at load time (StatusCode::Unsupported): files of
+/// CyOrbe 0.1 (version 1) are not read and must be exported again.
+inline constexpr uint32_t kWorldFormatVersion = 2u;
 
 /// Optional stable persistent UUID attached to entities (enables cross-sector EntityRef resolution).
 struct PersistentId {
@@ -74,38 +84,14 @@ private:
 // =============================================================================
 namespace cykive {
 
-template <>
-struct TypeSchema<cyorbe::Double3> {
-    static constexpr std::string_view kTypeName = "cyorbe.Double3";
-    static constexpr SchemaVersion kVersion = 1;
-
-    static void describe(auto& s) {
-        s.template field<1>("x", &cyorbe::Double3::x).defaultValue(0.0);
-        s.template field<2>("y", &cyorbe::Double3::y).defaultValue(0.0);
-        s.template field<3>("z", &cyorbe::Double3::z).defaultValue(0.0);
-    }
-};
-
-template <>
-struct TypeSchema<cyorbe::Quat> {
-    static constexpr std::string_view kTypeName = "cyorbe.Quat";
-    static constexpr SchemaVersion kVersion = 1;
-
-    static void describe(auto& s) {
-        s.template field<1>("x", &cyorbe::Quat::x).defaultValue(0.0);
-        s.template field<2>("y", &cyorbe::Quat::y).defaultValue(0.0);
-        s.template field<3>("z", &cyorbe::Quat::z).defaultValue(0.0);
-        s.template field<4>("w", &cyorbe::Quat::w).defaultValue(1.0);
-    }
-};
-
+// Version 2: centimetres, +X forward / +Y right / +Z up (left-handed), field 1 named "translation".
 template <>
 struct TypeSchema<cyorbe::LocalTransform> {
     static constexpr std::string_view kTypeName = "cyorbe.LocalTransform";
-    static constexpr SchemaVersion kVersion = 1;
+    static constexpr SchemaVersion kVersion = 2;
 
     static void describe(auto& s) {
-        s.template field<1>("position", &cyorbe::LocalTransform::position);
+        s.template field<1>("translation", &cyorbe::LocalTransform::translation);
         s.template field<2>("rotation", &cyorbe::LocalTransform::rotation);
         s.template field<3>("scale", &cyorbe::LocalTransform::scale);
     }
@@ -114,24 +100,12 @@ struct TypeSchema<cyorbe::LocalTransform> {
 template <>
 struct TypeSchema<cyorbe::WorldTransform> {
     static constexpr std::string_view kTypeName = "cyorbe.WorldTransform";
-    static constexpr SchemaVersion kVersion = 1;
+    static constexpr SchemaVersion kVersion = 2;
 
     static void describe(auto& s) {
-        s.template field<1>("position", &cyorbe::WorldTransform::position);
+        s.template field<1>("translation", &cyorbe::WorldTransform::translation);
         s.template field<2>("rotation", &cyorbe::WorldTransform::rotation);
         s.template field<3>("scale", &cyorbe::WorldTransform::scale);
-    }
-};
-
-template <>
-struct TypeSchema<cyorbe::SectorCoord> {
-    static constexpr std::string_view kTypeName = "cyorbe.SectorCoord";
-    static constexpr SchemaVersion kVersion = 1;
-
-    static void describe(auto& s) {
-        s.template field<1>("x", &cyorbe::SectorCoord::x).defaultValue(int64_t{0});
-        s.template field<2>("y", &cyorbe::SectorCoord::y).defaultValue(int64_t{0});
-        s.template field<3>("z", &cyorbe::SectorCoord::z).defaultValue(int64_t{0});
     }
 };
 

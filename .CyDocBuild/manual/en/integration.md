@@ -5,7 +5,7 @@ description: Link exported CMake targets and connect engine services to the worl
 section: Integration
 parent: cabi
 order: 41
-revision: 1
+revision: 2
 ---
 
 ## CMake consumer {#cmake}
@@ -15,7 +15,7 @@ After [installing CyOrbe](doc:build#standalone), use this consumer `CMakeLists.t
 ```cmake
 cmake_minimum_required(VERSION 3.24)
 project(MySimulation LANGUAGES CXX)
-find_package(CyOrbe CONFIG REQUIRED)
+find_package(CyOrbe 0.2 CONFIG REQUIRED)
 add_executable(MySimulation main.cpp)
 target_link_libraries(MySimulation PRIVATE CyOrbe::Core)
 ```
@@ -23,11 +23,11 @@ target_link_libraries(MySimulation PRIVATE CyOrbe::Core)
 Configure with the installed prefix, replacing the illustrative path:
 
 ```sh
-cmake -S . -B build -DCMAKE_PREFIX_PATH=/path/to/CyOrbe/build/install
+cmake -S . -B build "-DCMAKE_PREFIX_PATH=/path/to/CyOrbe/build/install;/path/to/CySkalyr/build/install;/path/to/CySokl/build/install"
 cmake --build build
 ```
 
-Choose `CyOrbe::Core` for the world layer, `CyOrbe::CAbi` for a C-facing host, and `CyOrbe::CyKive` for persistence. `CyOrbe::CyOrbe` aggregates enabled modules. Consumers of a persistence-enabled installation must also make the CyKive package discoverable, because the exported package resolves that dependency.
+Choose `CyOrbe::Core` for the world layer, `CyOrbe::CAbi` for a C-facing host, and `CyOrbe::CyKive` for persistence. `CyOrbe::CyOrbe` aggregates enabled modules. The exported package resolves CySkalyr 0.6 (and through it CySokl 0.2), so their prefixes must be discoverable too, and so must CyKive's for a persistence-enabled installation. Linking `CyOrbe::Core` gives your targets C++20, CySkalyr's headers and, on GCC and Clang, `-ffp-contract=off`.
 
 ## Connect host services {#services}
 

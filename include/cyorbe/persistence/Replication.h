@@ -56,6 +56,12 @@ struct TypeSchema<cyorbe::NetworkId> {
 
 namespace cyorbe {
 
+/// Every delta packet starts with this 32-bit tag ('C' 'O' 'R' 'B') and a 16-bit protocol version.
+inline constexpr uint32_t kReplicationPacketMagic = 0x42524F43u;
+/// Version 2 (CyOrbe 0.2): CySkalyr types, centimetres, +X forward, +Y right, +Z up. A packet of any
+/// other version, and the header-less packets of CyOrbe 0.1, are refused (StatusCode::Unsupported).
+inline constexpr uint16_t kReplicationProtocolVersion = 2u;
+
 /// Per-client acknowledged baseline used by NetworkReplicator to compute compact bit-packed deltas.
 struct ReplicationBaseline {
     struct EntitySnapshot {

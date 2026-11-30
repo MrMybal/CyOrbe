@@ -1,5 +1,7 @@
 #include "cyorbe/CyOrbe.h"
 
+#include <cyskalyr/linear/Vec3.h>
+
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -19,22 +21,22 @@ void checkImpl(bool cond, const char* expr, const char* file, int line) {
 
 #define CHECK(expr) checkImpl(static_cast<bool>(expr), #expr, __FILE__, __LINE__)
 
-struct LocalTransform {
-    double x{0.0};
-    double y{0.0};
-    double z{0.0};
+// Test-local components (not cyorbe::LocalTransform): distinct ECS types built on CySkalyr's vectors.
+struct LocalTransform : cyskalyr::DVec3 {
+    using TVec3::TVec3;
+    constexpr LocalTransform() noexcept = default;
 };
 
-struct Velocity {
-    float vx{0.0f};
-    float vy{0.0f};
-    float vz{0.0f};
+// Velocity in cm/s (f32).
+struct Velocity : cyskalyr::Vec3 {
+    using TVec3::TVec3;
+    constexpr Velocity() noexcept = default;
 };
 
-struct WorldTransform {
-    double x{0.0};
-    double y{0.0};
-    double z{0.0};
+// World position of the test (f64).
+struct WorldTransform : cyskalyr::DVec3 {
+    using TVec3::TVec3;
+    constexpr WorldTransform() noexcept = default;
 };
 
 struct StaticTag {};
@@ -87,7 +89,7 @@ void testChunkAlignmentAndTags() {
             CHECK((reinterpret_cast<uintptr_t>(pos) % 64u) == 0u);
             CHECK((reinterpret_cast<uintptr_t>(vel) % 64u) == 0u);
             CHECK(pos[0].x == 1.0 && pos[0].y == 2.0 && pos[0].z == 3.0);
-            CHECK(vel[0].vx == 4.0f && vel[0].vy == 5.0f && vel[0].vz == 6.0f);
+            CHECK(vel[0].x == 4.0f && vel[0].y == 5.0f && vel[0].z == 6.0f);
         });
 }
 
@@ -259,7 +261,7 @@ void testOneMillionEntities() {
             CHECK((reinterpret_cast<uintptr_t>(vel) % 64u) == 0u);
             const uint32_t n = chunk.count();
             for (uint32_t i = 0u; i < n; ++i) {
-                pos[i].x += static_cast<double>(vel[i].vx);
+                pos[i].x += static_cast<double>(vel[i].x);
                 sumX += pos[i].x;
             }
             movedCount += n;

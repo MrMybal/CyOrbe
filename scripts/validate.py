@@ -7,6 +7,7 @@ import argparse
 import sys
 from pathlib import Path
 
+import deps
 from build import ROOT, run_cmd
 
 
@@ -15,9 +16,9 @@ def main() -> int:
     parser.add_argument(
         "--presets",
         nargs="+",
-        default=["debug", "release", "asan"],
-        choices=["debug", "release", "asan"],
-        help="Presets to build and test",
+        default=["debug", "release", "asan", "shared"],
+        choices=["debug", "release", "asan", "shared"],
+        help="Presets to build and test ('shared' links the shared CySkalyr and CySokl)",
     )
     parser.add_argument("--skip-benchmarks", action="store_true", help="Skip CyOrbeMeasurements run")
     parser.add_argument("--install-release", action="store_true", help="Install release package to build/install")
@@ -26,14 +27,19 @@ def main() -> int:
 
     for preset in args.presets:
         print(f"\n=== Validating preset: {preset} ===")
-        cfg_cmd = ["cmake", "--preset", preset]
-        if args.cykive_prefix and preset != "debug":
-            cfg_cmd.extend([
-                f"-DCMAKE_PREFIX_PATH={Path(args.cykive_prefix).resolve()}",
-                "-DCYORBE_ENABLE_CYKIVE=ON",
-            ])
+        with_cykive = bool(args.cykive_prefix) and preset != "debug"
+        # CySkalyr + CySokl packages matching the preset (built into build/deps/ for debug and asan).
+        paths = deps.prefix_path(preset, args.cykive_prefix if with_cykive else None)
+        cfg_cmd = ["cmake", "--preset", preset, deps.prefix_path_arg(paths)]
+        # Always pass the setting, so that a value cached by an earlier run never leaks in. While
+        # CyOrbe::CyKive is frozen (no CySkalyr adapter in CyKive), ON fails with the reason and AUTO
+        # builds Core and CAbi only, with a warning.
+        if with_cykive:
+            cfg_cmd.append("-DCYORBE_ENABLE_CYKIVE=ON")
         elif preset == "debug":
             cfg_cmd.append("-DCYORBE_ENABLE_CYKIVE=OFF")
+        else:
+            cfg_cmd.append("-DCYORBE_ENABLE_CYKIVE=AUTO")
         run_cmd(cfg_cmd)
         run_cmd(["cmake", "--build", "--preset", preset])
         run_cmd(["ctest", "--preset", preset, "--output-on-failure"])

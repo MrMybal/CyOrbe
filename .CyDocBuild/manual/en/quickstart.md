@@ -5,7 +5,7 @@ description: Create an entity, attach components and update them with a typed qu
 section: Start here
 parent: overview
 order: 2
-revision: 1
+revision: 2
 previous: overview
 next: entities
 ---
@@ -20,10 +20,12 @@ Save this as `main.cpp`:
 
 ```cpp
 #include "cyorbe/CyOrbe.h"
+#include <cyskalyr/linear/Vec3.h>
 #include <cstdio>
 
-struct Position { double x, y, z; };
-struct Velocity { double x, y, z; };
+// Each component is its own type, built on CySkalyr's f64 vector (centimetres).
+struct Position : cyskalyr::DVec3 { using TVec3::TVec3; Position() = default; };
+struct Velocity : cyskalyr::DVec3 { using TVec3::TVec3; Velocity() = default; };
 
 int main() {
     cyorbe::World world;
@@ -33,9 +35,7 @@ int main() {
 
     world.query<cyorbe::Write<Position>, cyorbe::Read<Velocity>>()
         .each([](Position& p, const Velocity& v) {
-            p.x += v.x;
-            p.y += v.y;
-            p.z += v.z;
+            p += v; // cyskalyr::DVec3 arithmetic
         });
 
     const auto* position = world.get<Position>(entity);
@@ -43,7 +43,7 @@ int main() {
 }
 ```
 
-Build and run the executable. It prints `x = 2.0`: the query selects entities carrying both components, writes Position and reads Velocity.
+Build and run the executable. It prints `x = 2.0`: the query selects entities carrying both components, writes Position and reads Velocity. Distances are in centimetres, the unit of every Cyngine library.
 
 ## Continue with the examples {#examples}
 

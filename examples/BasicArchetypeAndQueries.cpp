@@ -1,11 +1,13 @@
 #include "cyorbe/CyOrbe.h"
 
+#include <cyskalyr/linear/Vec3.h>
+
 #include <cstdio>
 
-struct Velocity {
-    double vx{0.0};
-    double vy{0.0};
-    double vz{0.0};
+// Velocity in cm per tick, built on CySkalyr's vector.
+struct Velocity : cyskalyr::DVec3 {
+    using TVec3::TVec3;
+    constexpr Velocity() noexcept = default;
 };
 
 struct StaticTag {};
@@ -15,7 +17,7 @@ int main() {
 
     for (int i = 0; i < 1000; ++i) {
         auto e = world.createEntity();
-        world.add<cyorbe::LocalTransform>(e, cyorbe::Double3{static_cast<double>(i), 0.0, 0.0});
+        world.add<cyorbe::LocalTransform>(e, cyskalyr::DTransform::fromTranslation(cyskalyr::DVec3{static_cast<double>(i), 0.0, 0.0}));
         world.add<Velocity>(e, 1.5, 0.0, -0.5);
         if ((i % 4) == 0) {
             world.add<StaticTag>(e);
@@ -30,8 +32,8 @@ int main() {
         .without<StaticTag>()
         .eachChunk([&](cyorbe::ChunkView& chunk, cyorbe::LocalTransform* lt, const Velocity* vel) {
             for (uint32_t i = 0u; i < chunk.count(); ++i) {
-                lt[i].position.x += vel[i].vx;
-                lt[i].position.z += vel[i].vz;
+                lt[i].translation.x += vel[i].x;
+                lt[i].translation.z += vel[i].z;
             }
             updated += chunk.count();
         });

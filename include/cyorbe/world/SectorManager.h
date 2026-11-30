@@ -5,7 +5,8 @@
 #include "cyorbe/core/Hash.h"
 #include "cyorbe/query/Hierarchy.h"
 
-#include <cmath>
+#include <cyskalyr/lwc/Sectors.h>
+
 #include <cstdint>
 #include <unordered_map>
 #include <vector>
@@ -14,18 +15,9 @@ namespace cyorbe {
 
 class World;
 
-/// 3D 64-bit integer coordinates identifying an LWC world sector.
-struct SectorCoord {
-    int64_t x{0};
-    int64_t y{0};
-    int64_t z{0};
-
-    constexpr bool operator==(const SectorCoord&) const noexcept = default;
-    constexpr auto operator<=>(const SectorCoord&) const noexcept = default;
-};
-
+/// std::unordered_map hasher for cyskalyr::SectorCoord (the i64 x 3 name of a sector).
 struct SectorCoordHash {
-    size_t operator()(const SectorCoord& c) const noexcept {
+    size_t operator()(const cyskalyr::SectorCoord& c) const noexcept {
         uint64_t h = hashCombine64(kFnv1aOffsetBasis64, static_cast<uint64_t>(c.x));
         h = hashCombine64(h, static_cast<uint64_t>(c.y));
         h = hashCombine64(h, static_cast<uint64_t>(c.z));
@@ -42,7 +34,7 @@ enum class SectorState : uint8_t {
 
 /// Component attached to each sector entity in the World.
 struct SectorInfo {
-    SectorCoord coord{};
+    cyskalyr::SectorCoord coord{};
     SectorState state{SectorState::Active};
 };
 
@@ -53,41 +45,47 @@ struct ComponentTraits<SectorInfo> {
 
 /// In-memory Large World Coordinates (LWC) spatial Sector Manager.
 /// Maps int64x3 sector coordinates to live sector entities and manages InSector relations.
+/// Sectors follow cyskalyr/lwc/Sectors.h: cubes of `sectorSize` centimetres, coordinate
+/// floor(position / sectorSize), lower faces included. The default size is CySkalyr's
+/// (kDefaultSectorSize, 2^16 cm = 655.36 m); a power of two keeps every conversion exact.
 class SectorManager {
 public:
-    explicit SectorManager(double sectorSize = 1024.0) noexcept;
+    /// A size that is not positive (or NaN) falls back to the default.
+    explicit SectorManager(double sectorSize = cyskalyr::kDefaultSectorSize) noexcept;
 
     [[nodiscard]] double sectorSize() const noexcept { return sectorSize_; }
 
-    [[nodiscard]] SectorCoord worldToSector(const Double3& worldPos) const noexcept;
-    [[nodiscard]] Double3 sectorOrigin(SectorCoord coord) const noexcept;
+    /// cyskalyr::sectorOf with this manager's size.
+    [[nodiscard]] cyskalyr::SectorCoord worldToSector(const cyskalyr::DVec3& worldPos) const noexcept;
+    /// cyskalyr::sectorOrigin with this manager's size: the lower corner of the sector.
+    [[nodiscard]] cyskalyr::DVec3 sectorOrigin(cyskalyr::SectorCoord coord) const noexcept;
 
     /// Returns existing sector entity for `coord`, or creates one with EntityFlag::IsSector + SectorInfo.
-    [[nodiscard]] EntityId getOrCreateSector(World& world, SectorCoord coord);
-    [[nodiscard]] EntityId findSector(SectorCoord coord) const noexcept;
+    [[nodiscard]] EntityId getOrCreateSector(World& world, cyskalyr::SectorCoord coord);
+    [[nodiscard]] EntityId findSector(cyskalyr::SectorCoord coord) const noexcept;
 
     /// Assigns `entity` to sector `coord` via the fragmenting InSector relation.
-    bool assignEntity(World& world, EntityId entity, SectorCoord coord);
+    bool assignEntity(World& world, EntityId entity, cyskalyr::SectorCoord coord);
 
     /// Updates InSector assignment for all entities having WorldTransform (or LocalTransform if no WorldTransform).
     /// Returns number of entities that crossed sector boundaries.
     uint32_t syncEntitySectors(World& world);
 
     /// Returns all entities currently belonging to `coord`.
-    [[nodiscard]] std::vector<EntityId> entitiesInSector(const World& world, SectorCoord coord) const;
+    [[nodiscard]] std::vector<EntityId> entitiesInSector(const World& world, cyskalyr::SectorCoord coord) const;
 
     /// Unloads a sector; optionally destroys all entities inside it. Returns number of affected entities.
-    uint32_t unloadSector(World& world, SectorCoord coord, bool destroyEntities = true);
+    uint32_t unloadSector(World& world, cyskalyr::SectorCoord coord, bool destroyEntities = true);
 
     /// Returns all active sector coordinates in canonical sorted order.
-    [[nodiscard]] std::vector<SectorCoord> activeSectors() const;
+    [[nodiscard]] std::vector<cyskalyr::SectorCoord> activeSectors() const;
 
     [[nodiscard]] size_t sectorCount() const noexcept { return sectors_.size(); }
     void clear() { sectors_.clear(); }
 
 private:
-    double sectorSize_{1024.0};
-    std::unordered_map<SectorCoord, EntityId, SectorCoordHash> sectors_;
+    double sectorSize_{cyskalyr::kDefaultSectorSize};
+    std::unordered_map<cyskalyr::SectorCoord, EntityId, SectorCoordHash> sectors_;
 };
 
 } // namespace cyorbe

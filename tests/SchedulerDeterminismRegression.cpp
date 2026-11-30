@@ -1,5 +1,7 @@
 #include "cyorbe/CyOrbe.h"
 
+#include <cyskalyr/linear/Vec3.h>
+
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
@@ -20,10 +22,10 @@ void checkImpl(bool cond, const char* expr, const char* file, int line) {
 
 #define CHECK(expr) checkImpl(static_cast<bool>(expr), #expr, __FILE__, __LINE__)
 
-struct Velocity {
-    double vx{0.0};
-    double vy{0.0};
-    double vz{0.0};
+// Velocity in cm/s (f64), built on CySkalyr's vector.
+struct Velocity : cyskalyr::DVec3 {
+    using TVec3::TVec3;
+    constexpr Velocity() noexcept = default;
 };
 
 struct Energy {
@@ -47,9 +49,9 @@ void populateInitialWorld(cyorbe::World& world, uint32_t count) {
         auto e = world.createEntity();
         world.add<cyorbe::LocalTransform>(
             e,
-            cyorbe::Double3{static_cast<double>(i) * 1.5, static_cast<double>(i % 17u), -2.0},
-            cyorbe::Quat{0.0, 0.0, 0.0, 1.0},
-            cyorbe::Double3{1.0, 1.0, 1.0});
+            cyskalyr::DVec3{static_cast<double>(i) * 1.5, static_cast<double>(i % 17u), -2.0},
+            cyskalyr::DQuat{0.0, 0.0, 0.0, 1.0},
+            cyskalyr::DVec3{1.0, 1.0, 1.0});
         world.add<cyorbe::WorldTransform>(e);
         world.add<Velocity>(e, 1.25, -0.5, 0.25);
         world.add<Energy>(e, 50.0 + static_cast<double>(i % 40u));
@@ -71,9 +73,9 @@ cyorbe::Scheduler buildSimulationScheduler() {
                     [&](cyorbe::ChunkView& chunk, cyorbe::LocalTransform* lt, const Velocity* vel) {
                         const uint32_t n = chunk.count();
                         for (uint32_t i = 0u; i < n; ++i) {
-                            lt[i].position.x += vel[i].vx * ctx.deltaTime;
-                            lt[i].position.y += vel[i].vy * ctx.deltaTime;
-                            lt[i].position.z += vel[i].vz * ctx.deltaTime;
+                            lt[i].translation.x += vel[i].x * ctx.deltaTime;
+                            lt[i].translation.y += vel[i].y * ctx.deltaTime;
+                            lt[i].translation.z += vel[i].z * ctx.deltaTime;
                         }
                     });
         });
@@ -89,7 +91,7 @@ cyorbe::Scheduler buildSimulationScheduler() {
                     [&](cyorbe::ChunkView& chunk, Energy* energy, const Velocity* vel) {
                         const uint32_t n = chunk.count();
                         for (uint32_t i = 0u; i < n; ++i) {
-                            energy[i].value -= (vel[i].vx + vel[i].vz) * ctx.deltaTime;
+                            energy[i].value -= (vel[i].x + vel[i].z) * ctx.deltaTime;
                         }
                     });
         });
@@ -122,8 +124,8 @@ cyorbe::Scheduler buildSimulationScheduler() {
 
                                 auto spawned = cmd.createEntity(k0);
                                 cmd.addComponent<cyorbe::LocalTransform>(
-                                    k1, spawned, cyorbe::Double3{static_cast<double>(e.index()), 0.0, 0.0},
-                                    cyorbe::Quat{0.0, 0.0, 0.0, 1.0}, cyorbe::Double3{1.0, 1.0, 1.0});
+                                    k1, spawned, cyskalyr::DVec3{static_cast<double>(e.index()), 0.0, 0.0},
+                                    cyskalyr::DQuat{0.0, 0.0, 0.0, 1.0}, cyskalyr::DVec3{1.0, 1.0, 1.0});
                                 cmd.addComponent<SpawnNote>(
                                     k2, spawned,
                                     "spawned_from_" + std::to_string(e.index()),
@@ -228,20 +230,20 @@ void testSectorManagerLwc() {
     cyorbe::SectorManager sectors(1000.0);
 
     auto e1 = world.createEntity();
-    world.add<cyorbe::WorldTransform>(e1, cyorbe::Double3{1500.0, -250.0, 1000000000.0});
+    world.add<cyorbe::WorldTransform>(e1, cyskalyr::DTransform::fromTranslation(cyskalyr::DVec3{1500.0, -250.0, 1000000000.0}));
     auto e2 = world.createEntity();
-    world.add<cyorbe::WorldTransform>(e2, cyorbe::Double3{-10.0, 0.0, 10.0});
+    world.add<cyorbe::WorldTransform>(e2, cyskalyr::DTransform::fromTranslation(cyskalyr::DVec3{-10.0, 0.0, 10.0}));
 
     CHECK(sectors.syncEntitySectors(world) == 2u);
     CHECK(sectors.sectorCount() == 2u);
 
-    const cyorbe::SectorCoord c1{1, -1, 1000000};
-    const cyorbe::SectorCoord c2{-1, 0, 0};
+    const cyskalyr::SectorCoord c1{1, -1, 1000000};
+    const cyskalyr::SectorCoord c2{-1, 0, 0};
     CHECK(sectors.entitiesInSector(world, c1).size() == 1u);
     CHECK(sectors.entitiesInSector(world, c2).size() == 1u);
 
     // Move e2 across sector boundary into c1
-    world.getMut<cyorbe::WorldTransform>(e2)->position = cyorbe::Double3{1200.0, -50.0, 1000000500.0};
+    world.getMut<cyorbe::WorldTransform>(e2)->translation = cyskalyr::DVec3{1200.0, -50.0, 1000000500.0};
     CHECK(sectors.syncEntitySectors(world) == 1u);
     CHECK(sectors.entitiesInSector(world, c1).size() == 2u);
     CHECK(sectors.entitiesInSector(world, c2).empty());

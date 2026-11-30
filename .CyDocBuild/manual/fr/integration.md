@@ -5,7 +5,7 @@ description: Liez les cibles CMake exportées et raccordez les services du moteu
 section: Intégration
 parent: cabi
 order: 41
-sourceRevision: 1
+sourceRevision: 2
 ---
 
 ## Application CMake {#cmake}
@@ -15,7 +15,7 @@ Après l'[installation de CyOrbe](doc:build#standalone), utilisez ce `CMakeLists
 ```cmake
 cmake_minimum_required(VERSION 3.24)
 project(MySimulation LANGUAGES CXX)
-find_package(CyOrbe CONFIG REQUIRED)
+find_package(CyOrbe 0.2 CONFIG REQUIRED)
 add_executable(MySimulation main.cpp)
 target_link_libraries(MySimulation PRIVATE CyOrbe::Core)
 ```
@@ -23,11 +23,11 @@ target_link_libraries(MySimulation PRIVATE CyOrbe::Core)
 Configurez avec le préfixe installé, en remplaçant le chemin d'exemple :
 
 ```sh
-cmake -S . -B build -DCMAKE_PREFIX_PATH=/path/to/CyOrbe/build/install
+cmake -S . -B build "-DCMAKE_PREFIX_PATH=/path/to/CyOrbe/build/install;/path/to/CySkalyr/build/install;/path/to/CySokl/build/install"
 cmake --build build
 ```
 
-Choisissez `CyOrbe::Core` pour la couche monde, `CyOrbe::CAbi` pour un hôte C et `CyOrbe::CyKive` pour la persistance. `CyOrbe::CyOrbe` regroupe les modules activés. Les consommateurs d'une installation avec persistance doivent aussi rendre le paquet CyKive détectable, car le paquet exporté résout cette dépendance.
+Choisissez `CyOrbe::Core` pour la couche monde, `CyOrbe::CAbi` pour un hôte C et `CyOrbe::CyKive` pour la persistance. `CyOrbe::CyOrbe` regroupe les modules activés. Le paquet exporté résout CySkalyr 0.6 (et, par lui, CySokl 0.2) : leurs préfixes doivent aussi être détectables, de même que celui de CyKive pour une installation avec persistance. Lier `CyOrbe::Core` donne à vos cibles le C++20, les en-têtes de CySkalyr et, avec GCC et Clang, `-ffp-contract=off`.
 
 ## Raccorder les services de l'hôte {#services}
 

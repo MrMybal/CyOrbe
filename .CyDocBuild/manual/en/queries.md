@@ -5,7 +5,7 @@ description: Select component columns and process changed chunks.
 section: World and data
 parent: entities
 order: 11
-revision: 1
+revision: 2
 ---
 
 ## Declare access {#access}
@@ -16,14 +16,14 @@ revision: 1
 world.query<cyorbe::Write<cyorbe::LocalTransform>, cyorbe::Read<Velocity>>()
     .without<StaticTag>()
     .eachChunk([](cyorbe::ChunkView& chunk,
-                  cyorbe::LocalTransform* positions,
+                  cyorbe::LocalTransform* transforms,
                   const Velocity* velocities) {
         for (uint32_t i = 0; i < chunk.count(); ++i)
-            positions[i].position.x += velocities[i].vx;
+            transforms[i].translation.x += velocities[i].x;
     });
 ```
 
-This fragment uses the `Velocity { double vx, vy, vz; }` and empty `StaticTag` types from `examples/BasicArchetypeAndQueries.cpp`. Only access the first `chunk.count()` entries. Component array pointers are valid for that storage state; do not keep them across structural mutations.
+This fragment uses the `Velocity` (a `cyskalyr::DVec3`) and empty `StaticTag` types from `examples/BasicArchetypeAndQueries.cpp`. Only access the first `chunk.count()` entries. Component array pointers are valid for that storage state; do not keep them across structural mutations.
 
 ## Track changes by tick {#changes}
 

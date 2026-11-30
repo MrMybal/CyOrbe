@@ -4,12 +4,12 @@ title: Troubleshooting
 description: Diagnose missing packages, unexpected query results and inconsistent state.
 section: Reference
 order: 50
-revision: 1
+revision: 2
 ---
 
 ## CMake cannot find CyOrbe or CyKive {#packages}
 
-Point `CMAKE_PREFIX_PATH` to an installation prefix, not a source folder or library file. Confirm that it contains `lib/cmake/CyOrbe/CyOrbeConfig.cmake`. For a persistence-enabled installation, include the CyKive prefix as well, using a quoted semicolon-separated list. If persistence is not required, configure CyOrbe with `CYORBE_ENABLE_CYKIVE=OFF` and install that build.
+Point `CMAKE_PREFIX_PATH` to an installation prefix, not a source folder or library file. Confirm that it contains `lib/cmake/CyOrbe/CyOrbeConfig.cmake`. Include the CySkalyr and CySokl prefixes as well (and CyKive's for a persistence-enabled installation), using a quoted semicolon-separated list. A message about `CySkalyr` or `CySokl` means one of those prefixes is missing or too old (CySkalyr 0.6 and CySokl 0.2 are required). If persistence is not required, configure CyOrbe with `CYORBE_ENABLE_CYKIVE=OFF` and install that build.
 
 Success means `find_package` resolves the exported targets and the consumer links without manually listing their implementation libraries.
 

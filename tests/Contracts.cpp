@@ -1,4 +1,6 @@
 #include "cyorbe/CyOrbe.h"
+
+#include <cyskalyr/linear/Vec3.h>
 #include "cyorbe/c_api/cyorbe_c.h"
 
 #include <atomic>
@@ -23,10 +25,10 @@ void checkImpl(bool cond, const char* expr, const char* file, int line) {
 
 #define CHECK(expr) checkImpl(static_cast<bool>(expr), #expr, __FILE__, __LINE__)
 
-struct Position {
-    double x{0.0};
-    double y{0.0};
-    double z{0.0};
+// Position component (f64, cm) built on CySkalyr's vector.
+struct Position : cyskalyr::DVec3 {
+    using TVec3::TVec3;
+    constexpr Position() noexcept = default;
 };
 
 struct TagStatic {};
@@ -69,8 +71,8 @@ namespace {
 
 void testVersionAndStatus() {
     const auto v = cyorbe::version();
-    CHECK(v.major == 0 && v.minor == 1 && v.patch == 0);
-    CHECK(cyorbe::versionString() == "0.1.0");
+    CHECK(v.major == 0 && v.minor == 2 && v.patch == 0);
+    CHECK(cyorbe::versionString() == "0.2.0");
 
     const auto ok = cyorbe::Status::success();
     CHECK(ok.ok());

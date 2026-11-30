@@ -5,7 +5,7 @@ description: Sélectionnez les colonnes de composants et traitez les chunks modi
 section: Monde et données
 parent: entities
 order: 11
-sourceRevision: 1
+sourceRevision: 2
 ---
 
 ## Déclarer les accès {#access}
@@ -16,14 +16,14 @@ sourceRevision: 1
 world.query<cyorbe::Write<cyorbe::LocalTransform>, cyorbe::Read<Velocity>>()
     .without<StaticTag>()
     .eachChunk([](cyorbe::ChunkView& chunk,
-                  cyorbe::LocalTransform* positions,
+                  cyorbe::LocalTransform* transforms,
                   const Velocity* velocities) {
         for (uint32_t i = 0; i < chunk.count(); ++i)
-            positions[i].position.x += velocities[i].vx;
+            transforms[i].translation.x += velocities[i].x;
     });
 ```
 
-Ce fragment utilise les types `Velocity { double vx, vy, vz; }` et `StaticTag` vide de `examples/BasicArchetypeAndQueries.cpp`. Accédez uniquement aux `chunk.count()` premières entrées. Les pointeurs de tableaux sont valables pour cet état du stockage ; ne les conservez pas après un changement structurel.
+Ce fragment utilise les types `Velocity` (un `cyskalyr::DVec3`) et `StaticTag` vide de `examples/BasicArchetypeAndQueries.cpp`. Accédez uniquement aux `chunk.count()` premières entrées. Les pointeurs de tableaux sont valables pour cet état du stockage ; ne les conservez pas après un changement structurel.
 
 ## Suivre les changements par tick {#changes}
 

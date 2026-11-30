@@ -4,13 +4,13 @@ title: Manuel de CyOrbe
 description: Choisissez un point de départ pour la bibliothèque C++20 d'entités et de monde.
 section: Pour commencer
 order: 0
-sourceRevision: 1
+sourceRevision: 2
 next: quickstart
 ---
 
 ## Un monde composé de composants {#introduction}
 
-CyOrbe 0.1.0 est un ECS (Entity Component System) et gestionnaire de monde C++20 autonome. Il permet de stocker l'état d'une simulation, de traiter les composants correspondants, d'organiser les hiérarchies et de coordonner les systèmes d'un moteur ou d'une application. C'est une bibliothèque : l'application hôte fournit son interface, son rendu, sa physique et son transport réseau.
+CyOrbe 0.2.0 est un ECS (Entity Component System) et gestionnaire de monde C++20 construit sur CySkalyr, la bibliothèque de maths commune à toutes les bibliothèques Cyngine. Son repère est celui de Cyngine : +X avant, +Y droite, +Z haut, main gauche, 1 unité = 1 cm ; les transformations de monde sont en f64 et donnent les mêmes bits sur toutes les machines. Il permet de stocker l'état d'une simulation, de traiter les composants correspondants, d'organiser les hiérarchies et de coordonner les systèmes d'un moteur ou d'une application. C'est une bibliothèque : l'application hôte fournit son interface, son rendu, sa physique et son transport réseau.
 
 Les entités identifient les objets ; les composants contiennent leurs données. Les entités ayant la même signature de composants partagent un archétype, dont les chunks stockent les colonnes de composants de façon contiguë. Les requêtes sélectionnent ces colonnes et l'ordonnanceur coordonne les accès en lecture et écriture déclarés.
 
@@ -28,9 +28,9 @@ Les entités identifient les objets ; les composants contiennent leurs données.
 
 | Cible | Rôle | Dépendance |
 | --- | --- | --- |
-| `CyOrbe::Core` | Entités, stockage, requêtes, hiérarchie, ordonnanceur et secteurs en mémoire | Bibliothèque standard C++ |
+| `CyOrbe::Core` | Entités, stockage, requêtes, hiérarchie, ordonnanceur et secteurs en mémoire | Bibliothèque standard C++, CySkalyr 0.6 et CySokl 0.2 |
 | `CyOrbe::CAbi` | Interface C pour les bindings fournis par l'application | Core |
-| `CyOrbe::CyKive` | Persistance, streaming, instantanés et rollback | Core et un paquet CyKive installé |
+| `CyOrbe::CyKive` | Persistance, streaming, instantanés et rollback (gelée jusqu'à l'adaptateur CySkalyr de CyKive) | Core et un paquet CyKive installé avec son adaptateur CySkalyr |
 | `CyOrbe::CyOrbe` | Cible regroupant les modules | Toutes les cibles activées à la compilation |
 
 ## Utiliser ce manuel {#navigation}

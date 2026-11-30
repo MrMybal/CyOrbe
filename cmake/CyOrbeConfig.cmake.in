@@ -5,6 +5,9 @@ include(CMakeFindDependencyMacro)
 set(CYORBE_HAS_CABI @CYORBE_BUILD_CABI@)
 set(CYORBE_HAS_CYKIVE @CYORBE_WITH_CYKIVE@)
 
+# CyOrbe::Core links CySkalyr::CySkalyr (which finds CySokl itself).
+find_dependency(CySkalyr 0.6 CONFIG)
+
 if(CYORBE_HAS_CYKIVE)
     find_dependency(CyKive CONFIG REQUIRED)
 endif()

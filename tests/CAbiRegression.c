@@ -72,8 +72,8 @@ static void move_system_callback(CyOrbeWorld* world, double delta_time, void* us
 
 int main(void) {
     CHECK(cyorbe_version_major() == 0u);
-    CHECK(cyorbe_version_minor() == 1u);
-    CHECK(strcmp(cyorbe_version_string(), "0.1.0") == 0);
+    CHECK(cyorbe_version_minor() == 2u);
+    CHECK(strcmp(cyorbe_version_string(), "0.2.0") == 0);
 
     CyOrbeWorld* world = cyorbe_world_create();
     CHECK(world != NULL);

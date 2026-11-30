@@ -2,16 +2,16 @@
 
 ## 1. Status
 
-- **Version**: `0.1.0` — **All Milestones (0 through 5) Complete & Validated**
+- **Version**: `0.2.0` — built on CySkalyr 0.6 and CySokl 0.2 (see [VERSION.md](../VERSION.md) for what changed since 0.1.0)
 - **Exported Targets**:
-  - `CyOrbe::Core` — 0 external dependencies, C++20 static library (`cyorbe_core.lib`)
+  - `CyOrbe::Core` — C++20 static library (`cyorbe_core.lib`); links `CySkalyr::CySkalyr` publicly (which brings `CySokl::CySokl`, C++20 and `-ffp-contract=off` for GCC / Clang)
   - `CyOrbe::CAbi` — pure C99/C11 ABI static library (`cyorbe_cabi.lib`)
-  - `CyOrbe::CyKive` — persistence, migrations, Prefab `DeltaCodec` overrides, async LWC `SectorStreamer`, bit-packed `NetworkReplicator` & `RollbackBuffer` (`cyorbe_cykive.lib`, links `CyKive::CyKive`)
+  - `CyOrbe::CyKive` — **frozen until CyKive ships its CySkalyr adapter** (see [VERSION.md](../VERSION.md)); persistence, migrations, Prefab `DeltaCodec` overrides, async LWC `SectorStreamer`, bit-packed `NetworkReplicator` & `RollbackBuffer` (`cyorbe_cykive.lib`, links `CyKive::CyKive`)
   - `CyOrbe::CyOrbe` — umbrella target linking `Core` + `CAbi` (+ `CyKive` when enabled)
 
 ## 2. Consuming via CMake (`find_package`)
 
-Install CyOrbe (Release, with `CyKive` enabled):
+Install CySokl 0.2 and CySkalyr 0.6 first (their `scripts/build.py --install-prefix build/install`), then CyOrbe (Release, with `CyKive` enabled); the script finds the sibling `../CySkalyr` and `../CySokl` packages:
 
 ```bash
 python scripts/build.py --preset release --cykive-prefix ../CyKive/build/install --install --install-prefix build/install
@@ -20,7 +20,7 @@ python scripts/build.py --preset release --cykive-prefix ../CyKive/build/install
 In your consumer `CMakeLists.txt`:
 
 ```cmake
-find_package(CyOrbe CONFIG REQUIRED)
+find_package(CyOrbe 0.2 CONFIG REQUIRED)   # finds CySkalyr 0.6 and CySokl 0.2 itself
 
 # C++20 engine pillars (Cyveyl, Cyphys, CyDSP, CyGameSDK)
 target_link_libraries(MyEngineModule PRIVATE CyOrbe::Core)
@@ -32,7 +32,15 @@ target_link_libraries(MyWorldModule PRIVATE CyOrbe::CyKive)
 target_link_libraries(MyScriptingHost PRIVATE CyOrbe::CAbi)
 ```
 
-Pass `-DCMAKE_PREFIX_PATH="<path-to-CyOrbe>/build/install;<path-to-CyKive>/build/install"` at configure time.
+Pass `-DCMAKE_PREFIX_PATH="<path-to-CyOrbe>/build/install;<path-to-CySkalyr>/build/install;<path-to-CySokl>/build/install;<path-to-CyKive>/build/install"` at configure time. Use the `install-shared` prefixes of CySkalyr and CySokl for a process made of several modules (one copy of each per process; never mix static and shared).
+
+## 2b. Types, conventions and formats
+
+- Transforms: `cyorbe::LocalTransform` and `cyorbe::WorldTransform` are `cyskalyr::DTransform` (fields `translation`, `rotation`, `scale`, all f64). Compose with `WorldTransform{parent * local}`; use `cyskalyr::rotate`, `transformPoint`, `DQuat` products directly.
+- Frame and units: +X forward, +Y right, +Z up, left-handed, 1 unit = 1 cm. Convert at your own boundaries with `cyskalyr/conventions/CoordinateSystems.h`.
+- Sectors: `cyskalyr::SectorCoord` (i64 x 3); `SectorManager` uses `cyskalyr::sectorOf` with 65 536 cm cubes by default.
+- Formats: world documents (`kWorldFormatVersion` 2), prefab override patches (`kPrefabOverridePatchVersion` 2) and replication packets (`kReplicationProtocolVersion` 2) refuse every other version with `StatusCode::Unsupported`; data of CyOrbe 0.1 must be exported again.
+- Determinism: do not compile code that uses CyOrbe with fast-math, `/fp:fast` or `-march=native`.
 
 ## 3. Recommended Integration Patterns
 
