@@ -4,9 +4,13 @@
 
 #include <cykive/CyKive.h>
 
-// cykive::TypeSchema of cyskalyr::DVec3, DQuat and SectorCoord: CyKive's CySkalyr adapter, found by
-// CMake (CyOrbe::CyKive is built only when CyKive provides it; see CMakeLists.txt).
-#include "cyorbe/persistence/CyKiveCySkalyrAdapter.h"
+// cykive::TypeSchema of cyskalyr::DVec3, DQuat and SectorCoord: CyKive's CySkalyr adapter (target
+// CyKive::CySkalyr; CyOrbe::CyKive is built only when CyKive provides it, see
+// cmake/CyKiveCySkalyrAdapter.cmake).
+#include <cyskalyr/linear/Quat.h>
+#include <cyskalyr/linear/Vec3.h>
+#include <cyskalyr/lwc/Sectors.h>
+#include <cykive/reflect/CySkalyrAdapters.h>
 
 #include <cstdint>
 #include <functional>

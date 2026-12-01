@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 import deps
+import install_prefix
 from build import ROOT, run_cmd
 
 
@@ -21,7 +22,8 @@ def main() -> int:
         help="Presets to build and test ('shared' links the shared CySkalyr and CySokl)",
     )
     parser.add_argument("--skip-benchmarks", action="store_true", help="Skip CyOrbeMeasurements run")
-    parser.add_argument("--install-release", action="store_true", help="Install release package to build/install")
+    parser.add_argument("--install-release", action="store_true",
+                        help="Install the release package to build/install (staged, checked, stale files removed)")
     parser.add_argument("--cykive-prefix", type=str, default=None, help="Path to CyKive install prefix")
     args = parser.parse_args()
 
@@ -44,8 +46,8 @@ def main() -> int:
         run_cmd(["ctest", "--preset", preset, "--output-on-failure"])
 
     if args.install_release and "release" in args.presets:
-        install_prefix = ROOT / "build" / "install"
-        run_cmd(["cmake", "--install", str(ROOT / "build" / "release"), "--prefix", str(install_prefix)])
+        # Installed beside build/install, checked, then swapped in file by file (stale files removed).
+        install_prefix.install(ROOT / "build" / "release", ROOT / "build" / "install")
 
     if not args.skip_benchmarks and "release" in args.presets:
         exe_name = "CyOrbeMeasurements.exe" if sys.platform.startswith("win") else "CyOrbeMeasurements"

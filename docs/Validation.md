@@ -1,6 +1,6 @@
 # CyOrbe Validation & Benchmarks
 
-Results of CyOrbe **0.2.1** (CySkalyr 0.10.0, CySokl 0.2.0, CyKive 0.4.0). CySkalyr 0.6.0 to 0.8.0 and CyKive 0.3.0 give the same results: the same bytes for the six formats and the same fingerprints. The benchmark figures below were measured with 0.2.0 (CySkalyr 0.8.0, CyKive 0.3.0). The figures of 0.1.0 are kept in the git history of this file.
+Results of CyOrbe **0.2.2** (CySkalyr 0.10.0, CySokl 0.2.0, CyKive 0.4.0). CySkalyr 0.6.0 to 0.8.0 and CyKive 0.3.0 give the same results: the same bytes for the six formats and the same fingerprints. The benchmark figures below were measured with 0.2.0 (CySkalyr 0.8.0, CyKive 0.3.0). The figures of 0.1.0 are kept in the git history of this file.
 
 ## 1. Automated Validation Matrix
 

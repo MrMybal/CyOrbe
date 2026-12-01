@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 import deps
+import install_prefix
 from build import ROOT, run_cmd
 
 
@@ -66,7 +67,7 @@ def main() -> int:
         f"-DCySokl_DIR={package_dir(cysokl, 'CySokl').as_posix()}",
     ])
     run_cmd(["cmake", "--build", str(build_dir)])
-    run_cmd(["cmake", "--install", str(build_dir)])
+    install_prefix.install(build_dir, install_dir)  # staged, checked, stale files removed
     print(f"[CyOrbe] Android arm64-v8a build installed to {install_dir}")
     return 0
 

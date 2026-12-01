@@ -56,7 +56,8 @@ def main() -> int:
         default="release",
         help="CMake preset to build (default: release; 'shared' links the shared CySkalyr and CySokl)",
     )
-    parser.add_argument("--install", action="store_true", help="Run cmake --install after building")
+    parser.add_argument("--install", action="store_true",
+                        help="Install after building (staged beside the prefix, checked, stale files removed)")
     parser.add_argument("--install-prefix", type=str, default=None, help="Custom install prefix")
     parser.add_argument("--cykive-prefix", type=str, default=None, help="Path to CyKive install prefix")
     args = parser.parse_args()
@@ -69,11 +70,17 @@ def main() -> int:
     run_cmd(["cmake", "--build", "--preset", args.preset])
 
     if args.install:
+        import install_prefix  # local import: install_prefix.py imports this module
+
         build_dir = ROOT / "build" / args.preset
-        install_cmd = ["cmake", "--install", str(build_dir)]
         if args.install_prefix:
-            install_cmd.extend(["--prefix", args.install_prefix])
-        run_cmd(install_cmd)
+            prefix = Path(args.install_prefix)
+        else:
+            cache = (build_dir / "CMakeCache.txt").read_text(encoding="utf-8")
+            prefix = Path(next(line.split("=", 1)[1] for line in cache.splitlines()
+                               if line.startswith("CMAKE_INSTALL_PREFIX:")))
+        # Installed beside the prefix, checked, then swapped in file by file (stale files removed).
+        install_prefix.install(build_dir, prefix)
 
     return 0
 

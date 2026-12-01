@@ -2,7 +2,7 @@
 
 ## 1. Status
 
-- **Version**: `0.2.1` — built on CySkalyr 0.6 and CySokl 0.2 (see [VERSION.md](../VERSION.md) for what changed since 0.1.0)
+- **Version**: `0.2.2` — built on CySkalyr 0.6 and CySokl 0.2 (see [VERSION.md](../VERSION.md) for what changed since 0.1.0)
 - **Exported Targets**:
   - `CyOrbe::Core` — C++20 static library (`cyorbe_core.lib`); links `CySkalyr::CySkalyr` publicly (which brings `CySokl::CySokl`, C++20 and `-ffp-contract=off` for GCC / Clang)
   - `CyOrbe::CAbi` — pure C99/C11 ABI static library (`cyorbe_cabi.lib`)

@@ -7,7 +7,7 @@ Version version() noexcept {
 }
 
 std::string_view versionString() noexcept {
-    return "0.2.1";
+    return "0.2.2";
 }
 
 } // namespace cyorbe

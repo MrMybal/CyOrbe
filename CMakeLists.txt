@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(CyOrbe
-    VERSION 0.2.1
+    VERSION 0.2.2
     DESCRIPTION "Data-oriented C++20 Entity Component System and World Manager for Cyngine"
     LANGUAGES CXX C
 )
@@ -221,17 +221,9 @@ if(CYORBE_WITH_CYKIVE)
         OUTPUT_NAME cyorbe_cykive
     )
 
-    # cyorbe/persistence/CyKiveCySkalyrAdapter.h includes the header of CyKive::CySkalyr.
-    set(CYORBE_GENERATED_INCLUDE_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/include")
-    configure_file(cmake/CyKiveCySkalyrAdapter.h.in
-        "${CYORBE_GENERATED_INCLUDE_DIR}/cyorbe/persistence/CyKiveCySkalyrAdapter.h" @ONLY)
-    install(FILES "${CYORBE_GENERATED_INCLUDE_DIR}/cyorbe/persistence/CyKiveCySkalyrAdapter.h"
-        DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/cyorbe/persistence")
-
     target_include_directories(CyOrbeCyKive
         PUBLIC
             $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-            $<BUILD_INTERFACE:${CYORBE_GENERATED_INCLUDE_DIR}>
             $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
     )
 

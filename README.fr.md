@@ -9,7 +9,7 @@
     <td width="400" align="center" valign="middle"><strong>CyOrbe</strong></td>
     <td width="300" align="right" valign="top">
       <p><sub>Licence de la bibliothèque</sub><br><a href="LICENSE"><strong>MIT</strong></a></p>
-      <p><sub>Version</sub><br><a href="VERSION.fr.md"><strong>0.2.1</strong></a><br><strong>Distribution des sources</strong></p>
+      <p><sub>Version</sub><br><a href="VERSION.fr.md"><strong>0.2.2</strong></a><br><strong>Distribution des sources</strong></p>
     </td>
   </tr>
 </table>
@@ -18,7 +18,7 @@
 
 Un ECS (Entity Component System) et gestionnaire de monde C++20 pour les développeurs de moteurs, simulations et outils. CyOrbe fournit un stockage orienté données, des requêtes typées, des hiérarchies, des prefabs et un ordonnanceur parallèle pour la couche monde de Cyngine, au-dessus de CySkalyr, la bibliothèque de maths commune de Cyngine.
 
-> **0.2.1 · Distribution des sources**
+> **0.2.2 · Distribution des sources**
 >
 > Compilez la bibliothèque depuis les sources. Consultez les [notes de version et limites](VERSION.fr.md) avant de l'intégrer.
 

@@ -7,8 +7,8 @@
 # cykive/reflect/CySkalyrAdapters.h, from CyKive 0.3).
 #
 # When the CyKive package found defines CyKive::CySkalyr, a trial compilation checks that its
-# schemas have the canonical form; CyOrbe then includes the header (through the generated
-# cyorbe/persistence/CyKiveCySkalyrAdapter.h) and links the target, and
+# schemas have the canonical form; CyOrbe then includes the header (in
+# cyorbe/persistence/WorldSerializer.h) and links the target, and
 # CyOrbe.FormatBytesRegression compares every format with tests/data/format-v2. Without the adapter,
 # CyOrbe::CyKive is not built.
 
