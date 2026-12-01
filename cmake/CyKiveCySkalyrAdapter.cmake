@@ -4,14 +4,13 @@
 # cykive::TypeSchema for a cyskalyr:: type: the specialisations belong to one header shared by the
 # whole Cyngine ecosystem, shipped by CyKive (its "CySkalyr adapter": CyKive built with the option
 # CYKIVE_WITH_CYSKALYR exports the target CyKive::CySkalyr and the header
-# cykive/reflect/CySkalyrAdapters.h). Until a CyKive package provides it, CyOrbe::CyKive is FROZEN:
-# its sources stay in the repository and are not compiled.
+# cykive/reflect/CySkalyrAdapters.h, from CyKive 0.3).
 #
-# The freeze lifts by itself: when the CyKive package found defines CyKive::CySkalyr, a trial
-# compilation checks that its schemas have the canonical form, CyOrbe includes the header (through
-# the generated cyorbe/persistence/CyKiveCySkalyrAdapter.h) and links the target, and
-# CyOrbe.FormatBytesRegression compares every format with the bytes recorded before the freeze
-# (tests/data/format-v2).
+# When the CyKive package found defines CyKive::CySkalyr, a trial compilation checks that its
+# schemas have the canonical form; CyOrbe then includes the header (through the generated
+# cyorbe/persistence/CyKiveCySkalyrAdapter.h) and links the target, and
+# CyOrbe.FormatBytesRegression compares every format with tests/data/format-v2. Without the adapter,
+# CyOrbe::CyKive is not built.
 
 set(CYORBE_CYKIVE_ADAPTER_TARGET CyKive::CySkalyr)
 set(CYORBE_CYKIVE_ADAPTER_HEADER "cykive/reflect/CySkalyrAdapters.h")

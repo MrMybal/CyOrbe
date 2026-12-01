@@ -31,9 +31,8 @@ def main() -> int:
         # CySkalyr + CySokl packages matching the preset (built into build/deps/ for debug and asan).
         paths = deps.prefix_path(preset, args.cykive_prefix if with_cykive else None)
         cfg_cmd = ["cmake", "--preset", preset, deps.prefix_path_arg(paths)]
-        # Always pass the setting, so that a value cached by an earlier run never leaks in. While
-        # CyOrbe::CyKive is frozen (no CySkalyr adapter in CyKive), ON fails with the reason and AUTO
-        # builds Core and CAbi only, with a warning.
+        # Always pass the setting, so that a value cached by an earlier run never leaks in. Without a
+        # CyKive 0.3+ that has its CySkalyr adapter, AUTO builds Core and CAbi only, with a warning.
         if with_cykive:
             cfg_cmd.append("-DCYORBE_ENABLE_CYKIVE=ON")
         elif preset == "debug":

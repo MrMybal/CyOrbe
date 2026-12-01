@@ -33,6 +33,7 @@ CyOrbe now builds on **CySkalyr 0.6** (maths) and **CySokl 0.2** (foundation): t
 
 - Rotations of propagated world transforms: CySkalyr's order of operations, a few units in the last place at most (5.6e-16 measured). Positions and scales are unchanged.
 - Sector membership with the default size, and `World::stateHash64()` (component layout).
+- Prefab override patches and replication packets are smaller, through the delta encoding of CyKive 0.3: for the scene of `CyOrbeMeasurements`, 4,309 bytes for a full packet and 124 for a delta, against 6,201 and 165 in 0.1.0.
 
 ### Build
 

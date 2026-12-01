@@ -52,18 +52,17 @@ if(NOT CYORBE_ENABLE_CYKIVE STREQUAL "OFF" AND EXISTS "${CMAKE_CURRENT_SOURCE_DI
             set(CYORBE_WITH_CYKIVE ON)
             message(STATUS "CyOrbe::CyKive enabled with CyKive's CySkalyr adapter (${CYORBE_CYKIVE_ADAPTER_TARGET}, ${CYORBE_CYKIVE_ADAPTER_HEADER})")
         else()
-            set(_cyorbe_frozen_message
-                "CyOrbe::CyKive is frozen: ${_cyorbe_adapter_problem}.\n"
+            set(_cyorbe_adapter_message
+                "CyOrbe::CyKive cannot be built: ${_cyorbe_adapter_problem}.\n"
                 "CyOrbe's persistence (world documents, prefab assets and patches, sector files, replication, "
-                "rollback) stores CySkalyr types and waits for CyKive's CySkalyr adapter: ${CYORBE_CYKIVE_ADAPTER_EXPECTED}. "
-                "Install a CyKive that ships it: CyOrbe::CyKive is then built without any change here, and "
-                "CyOrbe.FormatBytesRegression checks its bytes against tests/data/format-v2. "
-                "Until then configure with -DCYORBE_ENABLE_CYKIVE=OFF (Core and CAbi do not need CyKive).")
-            string(JOIN "" _cyorbe_frozen_message ${_cyorbe_frozen_message})
+                "rollback) stores CySkalyr types through CyKive's CySkalyr adapter: ${CYORBE_CYKIVE_ADAPTER_EXPECTED}. "
+                "Install CyKive 0.3 or later built with -DCYKIVE_WITH_CYSKALYR=ON, or configure with "
+                "-DCYORBE_ENABLE_CYKIVE=OFF (Core and CAbi do not need CyKive).")
+            string(JOIN "" _cyorbe_adapter_message ${_cyorbe_adapter_message})
             if(CYORBE_ENABLE_CYKIVE STREQUAL "ON")
-                message(FATAL_ERROR "${_cyorbe_frozen_message}")
+                message(FATAL_ERROR "${_cyorbe_adapter_message}")
             else()
-                message(WARNING "${_cyorbe_frozen_message}")
+                message(WARNING "${_cyorbe_adapter_message}")
             endif()
         endif()
     endif()

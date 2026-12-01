@@ -33,6 +33,7 @@ CyOrbe s'appuie désormais sur **CySkalyr 0.6** (maths) et **CySokl 0.2** (socle
 
 - Les rotations des transformations de monde propagées : ordre des opérations de CySkalyr, au plus quelques unités du dernier chiffre (5,6e-16 mesuré). Positions et échelles inchangées.
 - L'appartenance aux secteurs avec la taille par défaut, et `World::stateHash64()` (disposition des composants).
+- Les patchs de préfabriqués et les paquets de réplication sont plus petits, grâce au codage delta de CyKive 0.3 : pour la scène de `CyOrbeMeasurements`, 4 309 octets pour un paquet complet et 124 pour un delta, contre 6 201 et 165 en 0.1.0.
 
 ### Compilation
 
