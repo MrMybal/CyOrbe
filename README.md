@@ -9,7 +9,7 @@
     <td width="400" align="center" valign="middle"><strong>CyOrbe</strong></td>
     <td width="300" align="right" valign="top">
       <p><sub>Library license</sub><br><a href="LICENSE"><strong>MIT</strong></a></p>
-      <p><sub>Version</sub><br><a href="VERSION.md"><strong>0.2.0</strong></a><br><strong>Source distribution</strong></p>
+      <p><sub>Version</sub><br><a href="VERSION.md"><strong>0.2.1</strong></a><br><strong>Source distribution</strong></p>
     </td>
   </tr>
 </table>
@@ -18,7 +18,7 @@
 
 A C++20 Entity Component System and world manager for engine, simulation and tooling developers. CyOrbe provides data-oriented storage, typed queries, hierarchies, prefabs and a parallel scheduler as the world layer of Cyngine, on top of CySkalyr, the shared maths library of Cyngine.
 
-> **0.2.0 · Source distribution**
+> **0.2.1 · Source distribution**
 >
 > Build the library from source. Read the [version notes and limitations](VERSION.md) before integrating it.
 

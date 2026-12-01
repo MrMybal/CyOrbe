@@ -30,5 +30,5 @@ three delta-coded files (`overrides.bin` 164 bytes, `replication-full.bin` 1239,
 `CySkalyr.DQuat`, `CySkalyr.SectorCoord`, version 1).
 
 Verified identical on: Windows x64 (MSVC 19.40: `release`, `asan`, `shared`), Linux x64 (GCC 13.3 and
-Clang 18.1, static; GCC shared) and Android arm64-v8a (NDK 27.2, Meta Quest 3, Android 14), with CySkalyr 0.7.0 and again with 0.8.0
-(`a54eb5f`).
+Clang 18.1, static; GCC shared) and Android arm64-v8a (NDK 27.2, Meta Quest 3, Android 14), with CySkalyr 0.7.0, again with 0.8.0
+(`a54eb5f`), and with CySkalyr 0.10.0 (`cb58923`) and CyKive 0.4.0 (`050b05a`).

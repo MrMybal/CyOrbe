@@ -4,6 +4,10 @@
 
 La version est définie dans `include/cyorbe/core/Version.h`, `src/core/Version.cpp` et `CMakeLists.txt`. Tant que la version majeure vaut 0, chaque version mineure peut changer l'API, l'ABI et les formats de données.
 
+## 0.2.1 — validée avec CySkalyr 0.10.0 et CyKive 0.4.0
+
+Reconstruite et validée avec **CySkalyr 0.10.0** (`cb58923`) et **CyKive 0.4.0** (`050b05a`). Aucun résultat ne change : ni l'API, ni l'ABI, ni les formats de données, les mêmes octets pour les six formats de `tests/data/format-v2` et les mêmes empreintes que la 0.2.0, sous Windows x64 (`debug`, `release`, `asan`, `shared`), Linux x64 (GCC 13.3 et Clang 18.1, statique et partagé, via WSL) et Android arm64-v8a (Meta Quest 3). Les deux fonctions qui changent dans CySkalyr 0.10.0, `transformed(WorldRigidTransform, Aabb)` et `transformPoint(WorldRigidTransform, DVec3)`, ne sont pas utilisées par CyOrbe. Les exigences ne changent pas : CySkalyr 0.6 ou ultérieur et, pour `CyOrbe::CyKive`, CyKive 0.3 ou ultérieur avec son adaptateur CySkalyr (l'adaptateur de CyKive 0.4 demande lui-même CySkalyr 0.9).
+
 ## 0.2.0 — CySkalyr, les maths communes de Cyngine
 
 CyOrbe s'appuie désormais sur **CySkalyr 0.6** (maths) et **CySokl 0.2** (socle) : mêmes types, mêmes conventions et mêmes résultats, au bit près, que les autres bibliothèques Cyngine. Cette version casse l'API et les formats de données de la 0.1.0.
