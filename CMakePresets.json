@@ -50,6 +50,15 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release"
       }
+    },
+    {
+      "name": "trace",
+      "displayName": "CyInsightLib tracing (Ninja)",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CYORBE_TRACE": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -68,6 +77,10 @@
     {
       "name": "shared",
       "configurePreset": "shared"
+    },
+    {
+      "name": "trace",
+      "configurePreset": "trace"
     }
   ],
   "testPresets": [
@@ -95,6 +108,13 @@
     {
       "name": "shared",
       "configurePreset": "shared",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "trace",
+      "configurePreset": "trace",
       "output": {
         "outputOnFailure": true
       }

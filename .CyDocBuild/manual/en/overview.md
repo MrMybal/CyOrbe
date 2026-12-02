@@ -4,7 +4,7 @@ title: CyOrbe manual
 description: Choose a starting point for the C++20 entity and world library.
 section: Start here
 order: 0
-revision: 2
+revision: 3
 next: quickstart
 ---
 
@@ -20,6 +20,7 @@ Entities identify objects; components contain their data. Entities with the same
 - Understand [entity and component lifetime](doc:entities) and [queries and change tracking](doc:queries).
 - Organize [relations, hierarchies and prefabs](doc:relations).
 - Run [systems, deferred commands and observers](doc:scheduling).
+- Capture [CyOrbe timings and metrics](doc:tracing) in the host application with CyInsightLib.
 - Add [persistence, streaming and replication](doc:persistence) with the optional CyKive module.
 - Integrate [the C interface](doc:cabi) or [an installed CMake package](doc:integration).
 - Resolve [common problems](doc:troubleshooting) and review [licenses](doc:licenses).

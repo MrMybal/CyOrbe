@@ -4,9 +4,14 @@ include(CMakeFindDependencyMacro)
 
 set(CYORBE_HAS_CABI @CYORBE_BUILD_CABI@)
 set(CYORBE_HAS_CYKIVE @CYORBE_WITH_CYKIVE@)
+set(CYORBE_HAS_TRACE @CYORBE_TRACE@)
 
 # CyOrbe::Core links CySkalyr::CySkalyr (which finds CySokl itself).
 find_dependency(CySkalyr 0.6 CONFIG)
+
+if(CYORBE_HAS_TRACE)
+    find_dependency(CyInsightLib 0.1.0 CONFIG)
+endif()
 
 if(CYORBE_HAS_CYKIVE)
     # CyKive 0.3 or later, with its CySkalyr adapter (CyKive::CySkalyr).
@@ -14,5 +19,16 @@ if(CYORBE_HAS_CYKIVE)
 endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/CyOrbeTargets.cmake")
+
+if(CYORBE_HAS_TRACE)
+    # Implementation-only instrumentation in static libraries still needs the
+    # process-wide runtime at final link. Never bundle a private collector here.
+    foreach(_cyorbe_trace_target IN ITEMS CyOrbe::Core CyOrbe::CAbi CyOrbe::CyKive)
+        if(TARGET ${_cyorbe_trace_target})
+            set_property(TARGET ${_cyorbe_trace_target} APPEND PROPERTY
+                INTERFACE_LINK_LIBRARIES "$<LINK_ONLY:CyInsightLib::CyInsightLib>")
+        endif()
+    endforeach()
+endif()
 
 check_required_components(CyOrbe)

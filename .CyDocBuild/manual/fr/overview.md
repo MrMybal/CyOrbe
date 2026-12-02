@@ -4,7 +4,7 @@ title: Manuel de CyOrbe
 description: Choisissez un point de départ pour la bibliothèque C++20 d'entités et de monde.
 section: Pour commencer
 order: 0
-sourceRevision: 2
+sourceRevision: 3
 next: quickstart
 ---
 
@@ -20,6 +20,7 @@ Les entités identifient les objets ; les composants contiennent leurs données.
 - Comprendre le [cycle de vie des entités et composants](doc:entities) et les [requêtes et le suivi des changements](doc:queries).
 - Organiser les [relations, hiérarchies et prefabs](doc:relations).
 - Exécuter les [systèmes, commandes différées et observateurs](doc:scheduling).
+- Capturez les [durées et métriques de CyOrbe](doc:tracing) dans l’application hôte avec CyInsightLib.
 - Ajouter la [persistance, le streaming et la réplication](doc:persistence) avec le module CyKive optionnel.
 - Intégrer l'[interface C](doc:cabi) ou un [paquet CMake installé](doc:integration).
 - Résoudre les [problèmes courants](doc:troubleshooting) et consulter les [licences](doc:licenses).

@@ -157,10 +157,10 @@ def preinstalled(package: str, shared: bool) -> Path:
 
 
 def prefix_path(preset: str, cykive_prefix: str | None = None) -> list[Path]:
-    """CMAKE_PREFIX_PATH entries for a CyOrbe preset (debug, release, asan, shared)."""
+    """CMAKE_PREFIX_PATH entries for a CyOrbe preset (debug, release, asan, shared, trace)."""
     if preset in ("debug", "asan"):
         paths = [build_variant(preset)]
-    elif preset in ("release", "shared"):
+    elif preset in ("release", "shared", "trace"):
         shared = preset == "shared"
         paths = [preinstalled("CySkalyr", shared), preinstalled("CySokl", shared)]
     else:
@@ -178,6 +178,6 @@ if __name__ == "__main__":
     import argparse
 
     parser = argparse.ArgumentParser(description="Print (building if needed) the CMAKE_PREFIX_PATH of a preset.")
-    parser.add_argument("preset", choices=["debug", "release", "asan", "shared"])
+    parser.add_argument("preset", choices=["debug", "release", "asan", "shared", "trace"])
     parser.add_argument("--cykive-prefix", default=None)
     print(";".join(p.as_posix() for p in prefix_path(**vars(parser.parse_args()))))

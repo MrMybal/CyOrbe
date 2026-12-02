@@ -1,3 +1,4 @@
+#include "diagnostics/Trace.h"
 #include "cyorbe/world/World.h"
 
 #include <algorithm>
@@ -24,11 +25,13 @@ World::~World() {
 }
 
 void World::reserveEntities(uint32_t capacity) {
+    CYORBE_TRACE_SCOPE("CyOrbe.World.Reserve");
     entities_.reserve(capacity);
     entityIndex_.reserve(capacity);
 }
 
 void World::clear() {
+    CYORBE_TRACE_SCOPE("CyOrbe.World.Clear");
     observers_.clear();
     relations_.clear();
     prefabs_.clear();
@@ -484,6 +487,7 @@ bool World::hasRelation(EntityId source, RelationId rel, EntityId target) const 
 }
 
 uint64_t World::stateHash64() const noexcept {
+    CYORBE_TRACE_SCOPE("CyOrbe.World.Hash");
     uint64_t h = kFnv1aOffsetBasis64;
     h = hashCombine64(h, static_cast<uint64_t>(entities_.aliveCount()));
 

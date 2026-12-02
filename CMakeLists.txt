@@ -8,6 +8,7 @@ project(CyOrbe
 
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/CyOrbeTracing.cmake")
 
 # ------------------------------------------------------------------------------
 # Build Options (validation opt-in, zero network downloads)
@@ -161,6 +162,7 @@ target_include_directories(CyOrbeCore
 )
 
 cyorbe_apply_compile_options(CyOrbeCore)
+cyorbe_apply_tracing(CyOrbeCore)
 
 target_link_libraries(CyOrbeCore PUBLIC CySkalyr::CySkalyr)
 
@@ -195,6 +197,7 @@ if(CYORBE_BUILD_CABI)
 
     target_link_libraries(CyOrbeCAbi PRIVATE CyOrbe::Core)
     cyorbe_apply_compile_options(CyOrbeCAbi)
+    cyorbe_apply_tracing(CyOrbeCAbi)
     list(APPEND CYORBE_EXPORTED_TARGETS CyOrbeCAbi)
 endif()
 
@@ -235,6 +238,7 @@ if(CYORBE_WITH_CYKIVE)
     )
 
     cyorbe_apply_compile_options(CyOrbeCyKive)
+    cyorbe_apply_tracing(CyOrbeCyKive)
     list(APPEND CYORBE_EXPORTED_TARGETS CyOrbeCyKive)
 endif()
 
@@ -257,6 +261,19 @@ endif()
 # ------------------------------------------------------------------------------
 if(CYORBE_BUILD_TESTS)
     enable_testing()
+
+    add_executable(CyOrbeTracingTests tests/TracingRegression.cpp)
+    target_link_libraries(CyOrbeTracingTests PRIVATE CyOrbe::CyOrbe)
+    cyorbe_apply_compile_options(CyOrbeTracingTests)
+    cyorbe_apply_tracing(CyOrbeTracingTests)
+    target_compile_definitions(CyOrbeTracingTests PRIVATE
+        CYORBE_TEST_CABI=$<BOOL:${CYORBE_BUILD_CABI}>
+        CYORBE_TEST_CYKIVE=$<BOOL:${CYORBE_WITH_CYKIVE}>)
+    if(CYORBE_TRACE)
+        target_link_libraries(CyOrbeTracingTests PRIVATE CyInsightLib::Trace)
+    endif()
+    add_test(NAME CyOrbe.TracingRegression COMMAND CyOrbeTracingTests "${CMAKE_CURRENT_BINARY_DIR}/tracing-regression.cytrace")
+    set_tests_properties(CyOrbe.TracingRegression PROPERTIES TIMEOUT 60)
 
     add_executable(CyOrbeContractsTests tests/Contracts.cpp)
     target_link_libraries(CyOrbeContractsTests PRIVATE CyOrbe::CyOrbe)
@@ -343,6 +360,11 @@ endif()
 # Examples (opt-in)
 # ------------------------------------------------------------------------------
 if(CYORBE_BUILD_EXAMPLES)
+    add_executable(CyOrbeExampleTrace examples/TraceCapture.cpp)
+    target_link_libraries(CyOrbeExampleTrace PRIVATE CyOrbe::Core)
+    cyorbe_apply_compile_options(CyOrbeExampleTrace)
+    cyorbe_apply_tracing(CyOrbeExampleTrace)
+
     add_executable(CyOrbeExampleBasic examples/BasicArchetypeAndQueries.cpp)
     target_link_libraries(CyOrbeExampleBasic PRIVATE CyOrbe::Core)
     cyorbe_apply_compile_options(CyOrbeExampleBasic)
@@ -363,6 +385,7 @@ if(CYORBE_BUILD_EXAMPLES)
 endif()
 
 foreach(_cyorbe_exe IN ITEMS
+        CyOrbeTracingTests CyOrbeExampleTrace
         CyOrbeContractsTests CyOrbeArchetypeQueryTests CyOrbeRelationsPrefabTests
         CyOrbeSchedulerDeterminismTests CyOrbeCySkalyrLinkTests CyOrbeCAbiTests CyOrbeCyKivePersistenceTests
         CyOrbeFormatVersionTests CyOrbeFormatBytesTests

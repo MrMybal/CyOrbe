@@ -1,3 +1,4 @@
+#include "diagnostics/Trace.h"
 #include "cyorbe/persistence/SectorStreamer.h"
 
 #include <algorithm>
@@ -114,6 +115,7 @@ Status SectorStreamer::saveSector(
     const SectorManager& sectors,
     cyskalyr::SectorCoord coord,
     EntityRemapContext* globalRemap) {
+    CYORBE_TRACE_SCOPE("CyOrbe.Streaming.Save");
     const auto members = sectors.entitiesInSector(world, coord);
     std::unordered_set<uint32_t> memberSet;
     memberSet.reserve(members.size());
@@ -137,6 +139,7 @@ Status SectorStreamer::saveSector(
 }
 
 void SectorStreamer::requestLoadSector(cyskalyr::SectorCoord coord) {
+    CYORBE_TRACE_SCOPE("CyOrbe.Streaming.Request");
     std::lock_guard<std::mutex> lock(mutex_);
     if (inFlight_.find(coord) != inFlight_.end()) {
         return;
@@ -146,12 +149,15 @@ void SectorStreamer::requestLoadSector(cyskalyr::SectorCoord coord) {
     ISectorStorageBackend* backend = backend_;
 
     auto fut = std::async(std::launch::async, [reg, backend, coord]() -> StagedSector {
+        CYORBE_TRACE_THREAD("CyOrbe sector loader");
+        CYORBE_TRACE_SCOPE("CyOrbe.Streaming.LoadAsync");
         StagedSector staged{};
         staged.coord = coord;
         staged.stagingWorld = std::make_unique<World>();
 
         auto bytesRes = backend->readSector(coord);
         if (!bytesRes) {
+            CYORBE_TRACE_LOG(Error, "CyOrbe.Streaming", "Sector storage read failed");
             staged.status = bytesRes.status();
             return staged;
         }
@@ -182,6 +188,7 @@ bool SectorStreamer::isSectorReady(cyskalyr::SectorCoord coord) const {
 }
 
 void SectorStreamer::waitAll() {
+    CYORBE_TRACE_SCOPE("CyOrbe.Streaming.Wait");
     std::lock_guard<std::mutex> lock(mutex_);
     for (auto& [coord, fut] : inFlight_) {
         if (fut.valid()) {
@@ -278,6 +285,7 @@ Expected<uint32_t> SectorStreamer::mergeReadySectors(
     World& targetWorld,
     SectorManager& sectors,
     EntityRemapContext* globalRemap) {
+    CYORBE_TRACE_SCOPE("CyOrbe.Streaming.Merge");
     std::vector<cyskalyr::SectorCoord> readyCoords;
     std::vector<StagedSector> readySectors;
 
@@ -303,10 +311,12 @@ Expected<uint32_t> SectorStreamer::mergeReadySectors(
     for (auto& staged : readySectors) {
         auto res = mergeSingleSector(staged, targetWorld, sectors, globalRemap);
         if (!res) {
+            CYORBE_TRACE_LOG(Error, "CyOrbe.Streaming", "Staged sector merge failed");
             return res.status();
         }
         totalMerged += res.value();
     }
+    CYORBE_TRACE_VALUE(trace::MergedEntities, totalMerged);
     return totalMerged;
 }
 
@@ -316,6 +326,7 @@ Expected<uint32_t> SectorStreamer::unloadSector(
     cyskalyr::SectorCoord coord,
     bool saveBeforeUnload,
     EntityRemapContext* globalRemap) {
+    CYORBE_TRACE_SCOPE("CyOrbe.Streaming.Unload");
     if (saveBeforeUnload) {
         Status st = saveSector(world, sectors, coord, globalRemap);
         if (!st) {

@@ -1,3 +1,4 @@
+#include "diagnostics/Trace.h"
 #include "cyorbe/persistence/Replication.h"
 
 #include <algorithm>
@@ -14,6 +15,7 @@ Expected<std::vector<uint8_t>> NetworkReplicator::buildDeltaSnapshot(
     const World& world,
     ReplicationBaseline& baseline,
     uint64_t serverTick) const {
+    CYORBE_TRACE_SCOPE("CyOrbe.Replication.BuildDelta");
     if (registry_ == nullptr) {
         return Status::error(StatusCode::InvalidState, "NetworkReplicator has null PersistenceRegistry");
     }
@@ -193,6 +195,8 @@ Status NetworkReplicator::applyDeltaSnapshot(
     World& clientWorld,
     std::span<const uint8_t> packetBytes,
     ReplicationClientState& clientState) const {
+    CYORBE_TRACE_SCOPE("CyOrbe.Replication.ApplyDelta");
+    CYORBE_TRACE_VALUE(trace::ReplicationBytes, packetBytes.size());
     if (registry_ == nullptr) {
         return Status::error(StatusCode::InvalidState, "NetworkReplicator has null PersistenceRegistry");
     }
@@ -315,6 +319,7 @@ RollbackBuffer::RollbackBuffer(const PersistenceRegistry& registry, size_t maxHi
     : registry_(&registry), maxHistoryTicks_(maxHistoryTicks > 0u ? maxHistoryTicks : 1u) {}
 
 Status RollbackBuffer::captureTick(const World& world, uint64_t tick) {
+    CYORBE_TRACE_SCOPE("CyOrbe.Rollback.Capture");
     if (registry_ == nullptr) {
         return Status::error(StatusCode::InvalidState, "RollbackBuffer has null PersistenceRegistry");
     }
@@ -369,6 +374,7 @@ Status RollbackBuffer::captureTick(const World& world, uint64_t tick) {
 }
 
 Status RollbackBuffer::restoreTick(World& world, uint64_t tick) const {
+    CYORBE_TRACE_SCOPE("CyOrbe.Rollback.Restore");
     if (registry_ == nullptr) {
         return Status::error(StatusCode::InvalidState, "RollbackBuffer has null PersistenceRegistry");
     }

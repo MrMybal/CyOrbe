@@ -1,3 +1,4 @@
+#include "diagnostics/Trace.h"
 #include "cyorbe/core/JobSystem.h"
 
 #include <algorithm>
@@ -12,6 +13,7 @@ void InlineJobSystem::parallelFor(
     uint32_t count,
     uint32_t grainSize,
     const std::function<void(uint32_t begin, uint32_t end, uint32_t workerIdx)>& fn) {
+    CYORBE_TRACE_SCOPE("CyOrbe.Jobs.InlineParallelFor");
     if (count == 0u || !fn) {
         return;
     }
@@ -23,6 +25,7 @@ void InlineJobSystem::parallelFor(
 }
 
 void InlineJobSystem::executeBatch(std::span<const std::function<void(uint32_t workerIdx)>> tasks) {
+    CYORBE_TRACE_SCOPE("CyOrbe.Jobs.InlineBatch");
     for (const auto& task : tasks) {
         if (task) {
             task(0u);
@@ -97,11 +100,13 @@ bool WorkStealingJobSystem::popLocalOrSteal(uint32_t workerIdx, TaskItem& outTas
 
 void WorkStealingJobSystem::workerLoop(uint32_t workerIdx) {
     gCurrentWorkerIndex = workerIdx;
+    CYORBE_TRACE_THREAD("CyOrbe worker");
 
     while (true) {
         TaskItem task{};
         if (popLocalOrSteal(workerIdx, task)) {
             if (task.fn) {
+                CYORBE_TRACE_SCOPE("CyOrbe.Jobs.Task");
                 task.fn(workerIdx);
             }
             if (task.remaining != nullptr) {
@@ -128,6 +133,7 @@ void WorkStealingJobSystem::parallelFor(
     uint32_t count,
     uint32_t grainSize,
     const std::function<void(uint32_t begin, uint32_t end, uint32_t workerIdx)>& fn) {
+    CYORBE_TRACE_SCOPE("CyOrbe.Jobs.ParallelFor");
     if (count == 0u || !fn) {
         return;
     }
@@ -155,6 +161,8 @@ void WorkStealingJobSystem::parallelFor(
 }
 
 void WorkStealingJobSystem::executeBatch(std::span<const std::function<void(uint32_t workerIdx)>> tasks) {
+    CYORBE_TRACE_SCOPE("CyOrbe.Jobs.Batch");
+    CYORBE_TRACE_VALUE(trace::TaskCount, tasks.size());
     if (tasks.empty()) {
         return;
     }
@@ -206,6 +214,7 @@ void WorkStealingJobSystem::executeBatch(std::span<const std::function<void(uint
         TaskItem item{};
         if (popLocalOrSteal(callerWorker, item)) {
             if (item.fn) {
+                CYORBE_TRACE_SCOPE("CyOrbe.Jobs.Task");
                 item.fn(callerWorker);
             }
             if (item.remaining != nullptr) {

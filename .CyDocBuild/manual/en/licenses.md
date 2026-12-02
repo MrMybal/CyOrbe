@@ -4,7 +4,7 @@ title: License and components
 description: Understand the library license and the scope of optional dependencies.
 section: Reference
 order: 51
-revision: 2
+revision: 3
 ---
 
 ## CyOrbe {#cyorbe}
@@ -20,6 +20,7 @@ Core and CAbi link two Cyngine libraries, CySkalyr and CySokl (MIT, same author)
 | CySkalyr 0.6 | MIT | Maths (vectors, quaternions, transforms, sectors), required by Core and CAbi |
 | CySokl 0.2 | MIT | Foundation library used by CySkalyr, required by Core and CAbi |
 | CyKive | MIT | Optional persistence, streaming, replication and rollback target |
+| CyInsightLib 0.1.0 | MIT | Optional shared tracing runtime; enabled only with `CYORBE_TRACE=ON` |
 | CyDoc 0.2.0 | MIT | This documentation reader and its generation tools |
 | marked | MIT | Build-time Markdown compilation |
 | PrismJS | MIT | Build-time code highlighting |
@@ -29,4 +30,4 @@ The manual includes no optional image, video, GIF, mesh, gallery or graph reader
 
 ## Full notices {#notices}
 
-The manual distributes license copies for CyOrbe, CySkalyr, CySokl, CyKive, CyDoc, marked, PrismJS and esbuild under `DocData/assets/licenses/`. Keep the notices supplied with any additional components in your own application; this table does not replace their full terms.
+The manual distributes license copies for CyOrbe, CySkalyr, CySokl, CyKive, CyInsightLib, CyDoc, marked, PrismJS and esbuild under `DocData/assets/licenses/`. Keep the notices supplied with any additional components in your own application; this table does not replace their full terms.

@@ -1,4 +1,5 @@
 #include "cyorbe/c_api/cyorbe_c.h"
+#include "diagnostics/Trace.h"
 
 #include "cyorbe/CyOrbe.h"
 
@@ -217,6 +218,7 @@ uint32_t cyorbe_query_each_chunk(
     const CyOrbeQueryDesc* desc,
     CyOrbeChunkCallback callback,
     void* user_data) {
+    CYORBE_TRACE_SCOPE("CyOrbe.CAbi.QueryChunks");
     if (world == nullptr || desc == nullptr) {
         return 0u;
     }
@@ -341,6 +343,7 @@ void cyorbe_scheduler_run(
     CyOrbeWorld* world,
     uint32_t num_workers,
     double delta_time) {
+    CYORBE_TRACE_SCOPE("CyOrbe.CAbi.RunScheduler");
     if (scheduler == nullptr || world == nullptr) {
         return;
     }

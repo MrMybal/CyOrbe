@@ -1,3 +1,4 @@
+#include "diagnostics/Trace.h"
 #include "cyorbe/schedule/Scheduler.h"
 
 #include "cyorbe/world/World.h"
@@ -64,6 +65,7 @@ uint32_t Scheduler::registerSystem(SystemDesc desc) {
 }
 
 void Scheduler::compile() {
+    CYORBE_TRACE_SCOPE("CyOrbe.Scheduler.Compile");
     for (auto& stages : phaseStages_) {
         stages.clear();
     }
@@ -107,6 +109,9 @@ void Scheduler::compile() {
 }
 
 void Scheduler::run(World& world, IJobSystem& jobSystem, double deltaTime) {
+    CYORBE_TRACE_SCOPE("CyOrbe.Scheduler.Run");
+    CYORBE_TRACE_VALUE(trace::SystemCount, systems_.size());
+    CYORBE_TRACE_VALUE(trace::WorkerCount, jobSystem.workerCount());
     if (dirty_) {
         compile();
     }
@@ -117,9 +122,11 @@ void Scheduler::run(World& world, IJobSystem& jobSystem, double deltaTime) {
     for (size_t p = 0u; p < kPhaseCount; ++p) {
         runPhase(static_cast<Phase>(p), world, jobSystem, deltaTime);
     }
+    CYORBE_TRACE_VALUE(trace::EntityCount, world.entityCount());
 }
 
 void Scheduler::runPhase(Phase phase, World& world, IJobSystem& jobSystem, double deltaTime) {
+    CYORBE_TRACE_SCOPE("CyOrbe.Scheduler.RunPhase");
     if (dirty_) {
         compile();
     }
@@ -127,6 +134,7 @@ void Scheduler::runPhase(Phase phase, World& world, IJobSystem& jobSystem, doubl
     if (p >= kPhaseCount) {
         return;
     }
+    CYORBE_TRACE_VALUE(trace::PhaseIndex, p);
 
     commandBuffers_.resize(jobSystem.workerCount());
     const uint64_t tick = world.currentTick();
@@ -140,6 +148,9 @@ void Scheduler::runPhase(Phase phase, World& world, IJobSystem& jobSystem, doubl
             for (uint32_t sysId : stage) {
                 auto& sys = systems_[sysId];
                 if (sys.desc.callback) {
+                    CYORBE_TRACE_SCOPE("CyOrbe.System.Execute");
+                    CYORBE_TRACE_VALUE(trace::SystemIndex, sys.orderId);
+                    CYORBE_TRACE_LOG(Debug, "CyOrbe.System", sys.desc.name.c_str());
                     SystemContext ctx{world, jobSystem, commandBuffers_, sys.orderId,
                                       sys.lastRunTick, tick, deltaTime};
                     sys.desc.callback(ctx);
@@ -153,6 +164,9 @@ void Scheduler::runPhase(Phase phase, World& world, IJobSystem& jobSystem, doubl
                 batch.emplace_back([&, sysId](uint32_t /*workerIdx*/) {
                     auto& sys = systems_[sysId];
                     if (sys.desc.callback) {
+                        CYORBE_TRACE_SCOPE("CyOrbe.System.Execute");
+                        CYORBE_TRACE_VALUE(trace::SystemIndex, sys.orderId);
+                        CYORBE_TRACE_LOG(Debug, "CyOrbe.System", sys.desc.name.c_str());
                         SystemContext ctx{world, jobSystem, commandBuffers_, sys.orderId,
                                           sys.lastRunTick, tick, deltaTime};
                         sys.desc.callback(ctx);

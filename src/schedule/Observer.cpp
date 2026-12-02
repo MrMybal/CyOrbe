@@ -1,3 +1,4 @@
+#include "diagnostics/Trace.h"
 #include "cyorbe/schedule/Observer.h"
 
 #include "cyorbe/world/World.h"
@@ -68,6 +69,7 @@ void ObserverRegistry::trigger(World& world, ObserverEvent event, ComponentId co
 }
 
 void ObserverRegistry::flush(World& world) {
+    CYORBE_TRACE_SCOPE("CyOrbe.Observers.Flush");
     if (pending_.empty()) {
         return;
     }

@@ -1,3 +1,4 @@
+#include "diagnostics/Trace.h"
 #include "cyorbe/persistence/WorldSerializer.h"
 #include "cyorbe/persistence/Replication.h"
 
@@ -237,6 +238,7 @@ Expected<std::vector<uint8_t>> WorldSerializer::saveBinary(
     const World& world,
     const WorldSaveOptions& opts,
     EntityRemapContext* remapCtx) const {
+    CYORBE_TRACE_SCOPE("CyOrbe.Persistence.SaveBinary");
     if (registry_ == nullptr) {
         return Status::error(StatusCode::InvalidState, "WorldSerializer has null PersistenceRegistry");
     }
@@ -346,6 +348,7 @@ Status WorldSerializer::loadBinary(
     World& world,
     const WorldLoadOptions& opts,
     EntityRemapContext* remapCtx) const {
+    CYORBE_TRACE_SCOPE("CyOrbe.Persistence.LoadBinary");
     if (registry_ == nullptr) {
         return Status::error(StatusCode::InvalidState, "WorldSerializer has null PersistenceRegistry");
     }
@@ -444,6 +447,7 @@ Expected<std::string> WorldSerializer::saveJson(
     const World& world,
     const WorldSaveOptions& opts,
     EntityRemapContext* remapCtx) const {
+    CYORBE_TRACE_SCOPE("CyOrbe.Persistence.SaveJson");
     if (registry_ == nullptr) {
         return Status::error(StatusCode::InvalidState, "WorldSerializer has null PersistenceRegistry");
     }
@@ -562,6 +566,7 @@ Status WorldSerializer::loadJson(
     World& world,
     const WorldLoadOptions& opts,
     EntityRemapContext* remapCtx) const {
+    CYORBE_TRACE_SCOPE("CyOrbe.Persistence.LoadJson");
     if (registry_ == nullptr) {
         return Status::error(StatusCode::InvalidState, "WorldSerializer has null PersistenceRegistry");
     }

@@ -1,3 +1,4 @@
+#include "diagnostics/Trace.h"
 #include "cyorbe/query/Hierarchy.h"
 
 #include "cyorbe/storage/Relations.h"
@@ -17,6 +18,7 @@ void Hierarchy::sync(const World& world) {
 }
 
 void Hierarchy::rebuild(const World& world) {
+    CYORBE_TRACE_SCOPE("CyOrbe.Hierarchy.Rebuild");
     levels_.clear();
     depths_.clear();
     cachedVersion_ = world.relations().hierarchyVersion();
@@ -81,7 +83,9 @@ uint32_t Hierarchy::depthOf(EntityId entity) const noexcept {
 }
 
 void Hierarchy::propagateTransforms(World& world, IJobSystem* jobSystem) {
+    CYORBE_TRACE_SCOPE("CyOrbe.Hierarchy.Propagate");
     sync(world);
+    CYORBE_TRACE_VALUE(trace::HierarchyLevels, levels_.size());
     if (levels_.empty()) {
         return;
     }

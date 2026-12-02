@@ -18,7 +18,7 @@ def main() -> int:
         "--presets",
         nargs="+",
         default=["debug", "release", "asan", "shared"],
-        choices=["debug", "release", "asan", "shared"],
+        choices=["debug", "release", "asan", "shared", "trace"],
         help="Presets to build and test ('shared' links the shared CySkalyr and CySokl)",
     )
     parser.add_argument("--skip-benchmarks", action="store_true", help="Skip CyOrbeMeasurements run")

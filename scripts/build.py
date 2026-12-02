@@ -52,9 +52,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Configure, build, and optionally install CyOrbe.")
     parser.add_argument(
         "--preset",
-        choices=["debug", "release", "asan", "shared"],
+        choices=["debug", "release", "asan", "shared", "trace"],
         default="release",
-        help="CMake preset to build (default: release; 'shared' links the shared CySkalyr and CySokl)",
+        help="CMake preset to build (default: release; 'trace' enables CyInsightLib)",
     )
     parser.add_argument("--install", action="store_true",
                         help="Install after building (staged beside the prefix, checked, stale files removed)")

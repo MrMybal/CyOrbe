@@ -1,3 +1,4 @@
+#include "diagnostics/Trace.h"
 #include "cyorbe/schedule/CommandBuffer.h"
 
 #include "cyorbe/storage/Chunk.h"
@@ -187,6 +188,7 @@ void CommandBufferSet::reset() noexcept {
 }
 
 void CommandBufferSet::playback(World& world) {
+    CYORBE_TRACE_SCOPE("CyOrbe.Commands.Playback");
     struct IndexedCmd {
         CommandSortKey key;
         uint32_t workerIdx;
@@ -197,6 +199,7 @@ void CommandBufferSet::playback(World& world) {
     for (const auto& buf : buffers_) {
         totalCmds += buf->commands_.size();
     }
+    CYORBE_TRACE_VALUE(trace::CommandCount, totalCmds);
     if (totalCmds == 0u) {
         return;
     }

@@ -1,3 +1,4 @@
+#include "diagnostics/Trace.h"
 #include "cyorbe/query/QueryCache.h"
 
 #include <algorithm>
@@ -41,6 +42,7 @@ bool QueryFilter::matches(const Archetype& archetype) const noexcept {
 const std::vector<Archetype*>& QueryCache::matchingArchetypes(
     const QueryFilter& filter,
     const std::vector<std::unique_ptr<Archetype>>& allArchetypes) {
+    CYORBE_TRACE_SCOPE("CyOrbe.Query.MatchArchetypes");
     {
         std::shared_lock<std::shared_mutex> readLock(mutex_);
         if (auto it = entries_.find(filter); it != entries_.end()) {

@@ -1,3 +1,4 @@
+#include "diagnostics/Trace.h"
 #include "cyorbe/persistence/PrefabAsset.h"
 
 #include <algorithm>
@@ -77,6 +78,7 @@ Expected<std::vector<uint8_t>> PrefabAsset::savePrefabBinary(
     EntityId prefab,
     const PersistenceRegistry& registry,
     const WorldSaveOptions& opts) {
+    CYORBE_TRACE_SCOPE("CyOrbe.Prefab.SaveAsset");
     if (!world.isAlive(prefab)) {
         return Status::error(StatusCode::StaleEntity, "Prefab entity is not alive");
     }
@@ -98,6 +100,7 @@ Expected<EntityId> PrefabAsset::loadPrefabBinary(
     World& world,
     const PersistenceRegistry& registry,
     const WorldLoadOptions& opts) {
+    CYORBE_TRACE_SCOPE("CyOrbe.Prefab.LoadAsset");
     WorldLoadOptions loadOpts = opts;
     loadOpts.clearWorldBeforeLoad = false;
 
@@ -120,6 +123,7 @@ Expected<std::vector<uint8_t>> PrefabAsset::saveInstanceOverrides(
     const World& world,
     EntityId instance,
     const PersistenceRegistry& registry) {
+    CYORBE_TRACE_SCOPE("CyOrbe.Prefab.SaveOverrides");
     if (!world.isAlive(instance)) {
         return Status::error(StatusCode::StaleEntity, "Instance entity is not alive");
     }
@@ -207,6 +211,7 @@ Status PrefabAsset::applyInstanceOverrides(
     EntityId instance,
     std::span<const uint8_t> overridePatchBytes,
     const PersistenceRegistry& registry) {
+    CYORBE_TRACE_SCOPE("CyOrbe.Prefab.ApplyOverrides");
     if (!world.isAlive(instance)) {
         return Status::error(StatusCode::StaleEntity, "Target instance is not alive");
     }
@@ -284,6 +289,7 @@ Expected<EntityId> PrefabAsset::instantiateWithOverrides(
     EntityId prefab,
     std::span<const uint8_t> overridePatchBytes,
     const PersistenceRegistry& registry) {
+    CYORBE_TRACE_SCOPE("CyOrbe.Prefab.InstantiateOverrides");
     EntityId instance = world.instantiatePrefab(prefab);
     if (!instance.isValid()) {
         return Status::error(StatusCode::StaleEntity, "Failed to instantiate Prefab");

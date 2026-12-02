@@ -72,7 +72,7 @@ python scripts/validate.py --cykive-prefix ../CyKive/build/install   # debug, re
 
 Le preset `shared` lie CySkalyr et CySokl en bibliothèques partagées. Les paquets installés de CySkalyr et CySokl ne contiennent que la configuration Release : pour les presets `debug` et `asan`, `scripts/deps.py` les construit à partir de leur `HEAD` commité (exporté par `git archive`, le travail non commité est ignoré), hors de leurs arbres, dans `build/deps/` (rien n'est écrit dans leurs dépôts). Un processus ne doit utiliser qu'une seule copie de CySkalyr et de CySokl : ne mélangez jamais une copie statique et une copie partagée.
 
-Pour activer la persistance, installez [CyKive](https://github.com/MrMybal/CyKive) 0.3 ou ultérieur avec `-DCYKIVE_WITH_CYSKALYR=ON`, puis configurez avec `-DCYORBE_ENABLE_CYKIVE=ON` en ajoutant `../CyKive/build/install` à `CMAKE_PREFIX_PATH`. `CyOrbe::CyKive` exige **CyKive 0.3 ou ultérieur, construit avec son adaptateur CySkalyr** (`CYKIVE_WITH_CYSKALYR=ON` : cible `CyKive::CySkalyr`, en-tête `cykive/reflect/CySkalyrAdapters.h`). Cet en-tête contient les seuls `cykive::TypeSchema` des types CySkalyr (`CySkalyr.DVec3`, `CySkalyr.DQuat`, `CySkalyr.SectorCoord`, version 1) : CyOrbe n'en spécialise jamais lui-même. CMake vérifie la cible et la forme canonique par une compilation d'essai ; sans elles, `-DCYORBE_ENABLE_CYKIVE=ON` s'arrête en donnant la raison et `AUTO` avertit et ne construit que Core et CAbi. `CyOrbe.FormatBytesRegression` compare chaque format à `tests/data/format-v2` (enregistré avec CyKive 0.3.0, mêmes octets sous Windows, Linux et Android). CMake ne télécharge aucune dépendance à la configuration. Python sert uniquement aux scripts ; Node.js 22+ et CyDoc 0.2.0 servent uniquement à régénérer le manuel.
+Pour activer la persistance, installez [CyKive](https://github.com/MrMybal/CyKive) 0.3 ou ultérieur avec `-DCYKIVE_WITH_CYSKALYR=ON`, puis configurez avec `-DCYORBE_ENABLE_CYKIVE=ON` en ajoutant `../CyKive/build/install` à `CMAKE_PREFIX_PATH`. `CyOrbe::CyKive` exige **CyKive 0.3 ou ultérieur, construit avec son adaptateur CySkalyr** (`CYKIVE_WITH_CYSKALYR=ON` : cible `CyKive::CySkalyr`, en-tête `cykive/reflect/CySkalyrAdapters.h`). Cet en-tête contient les seuls `cykive::TypeSchema` des types CySkalyr (`CySkalyr.DVec3`, `CySkalyr.DQuat`, `CySkalyr.SectorCoord`, version 1) : CyOrbe n'en spécialise jamais lui-même. CMake vérifie la cible et la forme canonique par une compilation d'essai ; sans elles, `-DCYORBE_ENABLE_CYKIVE=ON` s'arrête en donnant la raison et `AUTO` avertit et ne construit que Core et CAbi. `CyOrbe.FormatBytesRegression` compare chaque format à `tests/data/format-v2` (enregistré avec CyKive 0.3.0, mêmes octets sous Windows, Linux et Android). La configuration CMake par défaut ne télécharge aucune dépendance ; le suivi optionnel peut récupérer CyInsightLib. Python sert uniquement aux scripts ; Node.js 22+ et CyDoc 0.2.0 servent uniquement à régénérer le manuel.
 
 ```cmake
 find_package(CyOrbe 0.2 CONFIG REQUIRED)   # trouve CySkalyr 0.6 et CySokl 0.2
@@ -80,6 +80,10 @@ target_link_libraries(MyApp PRIVATE CyOrbe::Core)
 ```
 
 Fournissez les préfixes d'installation de CyOrbe, CySkalyr et CySokl dans `CMAKE_PREFIX_PATH`. Ne compilez pas le code qui utilise CyOrbe avec `-ffast-math`, `/fp:fast` ou `-march=native` : `CySkalyr::CySkalyr` transmet `-ffp-contract=off` à GCC et Clang pour que les résultats restent identiques sur toutes les machines. Le manuel détaille les [options de compilation](Documentation/Documentation.html#/fr/build) et l'[intégration dans une application](Documentation/Documentation.html#/fr/integration).
+
+## Suivi CyInsightLib optionnel
+
+`python scripts/build.py --preset trace` instrumente uniquement CyOrbe. L’application possède la session et partage un seul runtime CyInsightLib entre ses modules. Lancez `build/trace/CyOrbeExampleTrace` (Windows : `build\trace\CyOrbeExampleTrace.exe`) pour écrire une capture. La compilation par défaut avec `CYORBE_TRACE=OFF` ne dépend ni du SDK ni du runtime. Consultez le [guide du suivi](Documentation/Documentation.html#/fr/tracing).
 
 ---
 
@@ -92,6 +96,7 @@ CyOrbe utilise la [licence MIT](LICENSE). Copyright © 2026 MrMybal CyberAlien.
 | CySkalyr 0.6 | MIT | Maths (vecteurs, quaternions, transformations, secteurs) ; nécessaire à Core et CAbi. |
 | CySokl 0.2 | MIT | Bibliothèque socle utilisée par CySkalyr ; nécessaire à Core et CAbi. |
 | [CyKive](https://github.com/MrMybal/CyKive) | [MIT](https://github.com/MrMybal/CyKive/blob/main/LICENSE) | Cible de persistance optionnelle ; inutile pour Core et CAbi. |
+| [CyInsightLib 0.1.0](https://github.com/MrMybal/CyInsightLib) | [MIT](Documentation/DocData/assets/licenses/CyInsightLib-LICENSE.txt) | Runtime partagé de suivi optionnel ; uniquement avec `CYORBE_TRACE=ON`. |
 | [CyDoc 0.2.0](https://github.com/MrMybal/CyDoc) | [MIT](Documentation/DocData/assets/licenses/CyDoc-LICENSE.txt) | Lecteur de documentation généré et outils de génération, séparés du moteur ECS. |
 | [marked](https://github.com/markedjs/marked) | [MIT](Documentation/DocData/assets/licenses/marked-LICENSE.txt) | Compilation du Markdown pendant la génération du manuel. |
 | [PrismJS](https://github.com/PrismJS/prism) | [MIT](Documentation/DocData/assets/licenses/PrismJS-LICENSE.txt) | Coloration du code pendant la génération du manuel. |

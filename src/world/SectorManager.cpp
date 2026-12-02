@@ -1,3 +1,4 @@
+#include "diagnostics/Trace.h"
 #include "cyorbe/world/SectorManager.h"
 
 #include "cyorbe/storage/Relations.h"
@@ -51,6 +52,7 @@ bool SectorManager::assignEntity(World& world, EntityId entity, cyskalyr::Sector
 }
 
 uint32_t SectorManager::syncEntitySectors(World& world) {
+    CYORBE_TRACE_SCOPE("CyOrbe.Sectors.Sync");
     struct MoveReq {
         EntityId entity;
         cyskalyr::SectorCoord coord;
@@ -113,6 +115,7 @@ std::vector<EntityId> SectorManager::entitiesInSector(const World& world, cyskal
 }
 
 uint32_t SectorManager::unloadSector(World& world, cyskalyr::SectorCoord coord, bool destroyEntities) {
+    CYORBE_TRACE_SCOPE("CyOrbe.Sectors.Unload");
     auto it = sectors_.find(coord);
     if (it == sectors_.end()) {
         return 0u;

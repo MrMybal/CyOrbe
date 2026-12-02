@@ -25,6 +25,7 @@ CMakeUserPresets.json
 # Python cache
 __pycache__/
 *.pyc
+*.cytrace
 
 # Documentation tools and private verification output
 .CyDocBuild/node_modules/

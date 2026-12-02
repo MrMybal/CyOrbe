@@ -1,3 +1,4 @@
+#include "diagnostics/Trace.h"
 #include "cyorbe/world/Prefab.h"
 
 #include "cyorbe/storage/Relations.h"
@@ -39,6 +40,7 @@ void PrefabManager::copyComponentFromPrefab(World& world, EntityId prefab, Entit
 }
 
 EntityId PrefabManager::instantiate(World& world, EntityId prefab) {
+    CYORBE_TRACE_SCOPE("CyOrbe.Prefab.Instantiate");
     if (!world.isAlive(prefab)) {
         return EntityId::null();
     }
@@ -77,6 +79,7 @@ EntityId PrefabManager::instantiate(World& world, EntityId prefab) {
 }
 
 void PrefabManager::propagate(World& world, EntityId prefab) {
+    CYORBE_TRACE_SCOPE("CyOrbe.Prefab.Propagate");
     if (!world.isAlive(prefab)) {
         return;
     }

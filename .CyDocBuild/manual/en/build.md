@@ -5,12 +5,12 @@ description: Configure Core, CAbi and optional CyKive targets with CMake.
 section: Start here
 parent: overview
 order: 1
-revision: 2
+revision: 3
 ---
 
 ## Requirements {#requirements}
 
-Use a C++20 compiler and CMake 3.24 or later. The supplied `debug`, `release`, `asan` and `shared` presets use Ninja and enable tests, examples and measurements. On Windows, use a Visual Studio developer terminal with MSVC available. Python is optional for the helper scripts. CMake configuration does not download dependencies.
+Use a C++20 compiler and CMake 3.24 or later. The supplied `debug`, `release`, `asan` and `shared` presets use Ninja and enable tests, examples and measurements. On Windows, use a Visual Studio developer terminal with MSVC available. Python is optional for the helper scripts. The default configuration does not download dependencies. Optional tracing can fetch CyInsightLib.
 
 CyOrbe needs two Cyngine libraries, installed first: **CySokl 0.2** (foundation) and **CySkalyr 0.6** (maths). Install each with its own `python scripts/build.py --install-prefix build/install` (add `--shared --install-prefix build/install-shared` for the shared variant). Never compile code that uses CyOrbe with `-ffast-math`, `/fp:fast` or `-march=native`.
 
@@ -31,6 +31,7 @@ Replace `<abs>` with the absolute path of the folder that holds the CySkalyr and
 
 | Setting | Default | Effect |
 | --- | --- | --- |
+| `CYORBE_TRACE` | `OFF` | Enable [CyInsightLib tracing](doc:tracing) in CyOrbe only |
 | `CYORBE_BUILD_CABI` | `ON` | Build the C interface |
 | `CYORBE_BUILD_TESTS` | `OFF` | Build regression and contract tests |
 | `CYORBE_BUILD_EXAMPLES` | `OFF` | Build example executables |
