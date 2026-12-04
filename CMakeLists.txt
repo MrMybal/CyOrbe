@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(CyOrbe
-    VERSION 0.3.0
+    VERSION 0.3.1
     DESCRIPTION "Data-oriented C++20 Entity Component System and World Manager for Cyngine"
     LANGUAGES CXX C
 )
@@ -64,11 +64,11 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
 endif()
 
 # ------------------------------------------------------------------------------
-# CySkalyr: the shared maths library of Cyngine (brings CySokl 0.3 through find_dependency).
+# CySkalyr: the shared maths library of Cyngine (brings CySokl 0.3.1 through find_dependency).
 # CySkalyr::CySkalyr propagates C++20, CySokl::CySokl and -ffp-contract=off (GCC / Clang).
 # Static or shared is decided by the package found (scripts/deps.py picks it per preset).
 # ------------------------------------------------------------------------------
-find_package(CySkalyr 0.11 CONFIG REQUIRED)
+find_package(CySkalyr 0.11.1 CONFIG REQUIRED)
 
 # ------------------------------------------------------------------------------
 # Detect optional CyKive early so compiler options stay 100% consistent across all targets.
@@ -78,14 +78,14 @@ find_package(CySkalyr 0.11 CONFIG REQUIRED)
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/CyKiveCySkalyrAdapter.cmake")
 set(CYORBE_WITH_CYKIVE OFF)
 if(NOT CYORBE_ENABLE_CYKIVE STREQUAL "OFF" AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/persistence/WorldSerializer.cpp")
-    # CyKive 0.4 or later (the release CyOrbe is validated against): its CySkalyr adapter, and the
+    # CyKive 0.4.1 or later (the release CyOrbe is validated against): its CySkalyr adapter, and the
     # delta encoding of the reference bytes of tests/data/format-v2.
     if(CYORBE_ENABLE_CYKIVE STREQUAL "ON")
-        find_package(CyKive 0.4 CONFIG REQUIRED)
+        find_package(CyKive 0.4.1 CONFIG REQUIRED)
     else()
-        find_package(CyKive 0.4 CONFIG QUIET)
+        find_package(CyKive 0.4.1 CONFIG QUIET)
         if(NOT CyKive_FOUND AND CyKive_CONSIDERED_VERSIONS)
-            message(WARNING "CyOrbe::CyKive is not built: it requires CyKive 0.4 or later, found ${CyKive_CONSIDERED_VERSIONS}.")
+            message(WARNING "CyOrbe::CyKive is not built: it requires CyKive 0.4.1 or later, found ${CyKive_CONSIDERED_VERSIONS}.")
         endif()
     endif()
     if(CyKive_FOUND)
@@ -98,7 +98,7 @@ if(NOT CYORBE_ENABLE_CYKIVE STREQUAL "OFF" AND EXISTS "${CMAKE_CURRENT_SOURCE_DI
                 "CyOrbe::CyKive cannot be built: ${_cyorbe_adapter_problem}.\n"
                 "CyOrbe's persistence (world documents, prefab assets and patches, sector files, replication, "
                 "rollback) stores CySkalyr types through CyKive's CySkalyr adapter: ${CYORBE_CYKIVE_ADAPTER_EXPECTED}. "
-                "Install CyKive 0.4 or later built with -DCYKIVE_WITH_CYSKALYR=ON, or configure with "
+                "Install CyKive 0.4.1 or later built with -DCYKIVE_WITH_CYSKALYR=ON, or configure with "
                 "-DCYORBE_ENABLE_CYKIVE=OFF (Core and CAbi do not need CyKive).")
             string(JOIN "" _cyorbe_adapter_message ${_cyorbe_adapter_message})
             if(CYORBE_ENABLE_CYKIVE STREQUAL "ON")
@@ -210,16 +210,37 @@ function(cyorbe_apply_cyngine_options target_name)
     endif()
 endfunction()
 
-# Copies the DLLs an executable needs (shared CySkalyr / CySokl) next to it, so that tests,
-# examples and measurements run from the build tree. Does nothing with static packages.
+# Copies the shared runtimes (CySokl and CySkalyr in the shared variant, the CyInsightLib trace
+# runtime) beside the executables, so that tests, examples and measurements run from the build tree
+# (Windows has no run path). One copy for all of them: a POST_BUILD copy per executable let parallel
+# links write the same DLL at the same time ("Permission denied"). Every CyOrbe executable is built in
+# the same directory, that of the first one registered. Does nothing with static packages.
 function(cyorbe_copy_runtime_dlls target_name)
-    if(WIN32)
-        add_custom_command(TARGET ${target_name} POST_BUILD
-            COMMAND "$<IF:$<BOOL:$<TARGET_RUNTIME_DLLS:${target_name}>>,${CMAKE_COMMAND};-E;copy_if_different;$<TARGET_RUNTIME_DLLS:${target_name}>;$<TARGET_FILE_DIR:${target_name}>,${CMAKE_COMMAND};-E;true>"
-            COMMAND_EXPAND_LISTS
-            VERBATIM
-        )
+    if(NOT WIN32)
+        return()
     endif()
+    if(NOT TARGET cyorbe_deploy_runtime_dlls)
+        set(_dlls "")
+        foreach(_runtime IN ITEMS CySokl::CySokl CySkalyr::CySkalyr CyInsightLib::CyInsightLib)
+            if(TARGET ${_runtime})
+                get_target_property(_runtime_type ${_runtime} TYPE)
+                if(_runtime_type STREQUAL "SHARED_LIBRARY")
+                    list(APPEND _dlls "$<TARGET_FILE:${_runtime}>")
+                endif()
+            endif()
+        endforeach()
+        if(_dlls)
+            # $<TARGET_FILE:...> makes the copy wait for a runtime built here (a fetched CyInsightLib);
+            # $<TARGET_FILE_DIR:...> adds no dependency on the executable (CMP0112): no cycle.
+            add_custom_target(cyorbe_deploy_runtime_dlls
+                COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${target_name}>"
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different ${_dlls} "$<TARGET_FILE_DIR:${target_name}>"
+                VERBATIM)
+        else()
+            add_custom_target(cyorbe_deploy_runtime_dlls)
+        endif()
+    endif()
+    add_dependencies(${target_name} cyorbe_deploy_runtime_dlls)
 endfunction()
 
 # ------------------------------------------------------------------------------
@@ -494,7 +515,7 @@ endif()
 foreach(_cyorbe_exe IN ITEMS
         CyOrbeTracingTests CyOrbeExampleTrace
         CyOrbeContractsTests CyOrbeArchetypeQueryTests CyOrbeRelationsPrefabTests
-        CyOrbeSchedulerDeterminismTests CyOrbeCySkalyrLinkTests CyOrbeCAbiTests CyOrbeCyKivePersistenceTests
+        CyOrbeSchedulerDeterminismTests CyOrbeCySkalyrLinkTests CyOrbeShutdownAllocationTests CyOrbeCAbiTests CyOrbeCyKivePersistenceTests
         CyOrbeFormatVersionTests CyOrbeFormatBytesTests
         CyOrbeMeasurements CyOrbeExampleBasic CyOrbeExampleScheduler CyOrbeExamplePrefabs CyOrbeExampleCAbi)
     if(TARGET ${_cyorbe_exe})

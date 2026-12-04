@@ -69,7 +69,8 @@ macros use `__COUNTER__`.
 -fno-omit-frame-pointer`, `-fuse-ld=lld`, libstdc++ linked statically with clang++), and
 `CYORBE_CYNGINE_TIER=Debug|Development|Test|Shipping` its four tiers (optimisation, `NDEBUG`,
 `CYNGINE_BUILD_<TIER>`, `CYNGINE_ASSERTS`, ThinLTO in Shipping). `scripts/validate_cyngine.py` runs
-the four tiers with the engine's Clang 23.1.7, CMake and Ninja.
+the four tiers with the engine's Clang 23.1.7, CMake and Ninja; with `--cyinsight-source <checkout of
+CyInsightLib v0.1.1>` it turns `CYORBE_TRACE` on in Debug, Development and Test, as the engine does.
 
 ## Shader programs
 
@@ -89,10 +90,10 @@ it); the minimum versions are those commits' versions.
 
 | Library | Version required | Revision validated | Needed by |
 |---|---|---|---|
-| CySokl | 0.3 (through CySkalyr) | `db9846efdb2c98a8ebfc3a66fae120ea63e78bb2` (0.3.0) | Core |
-| CySkalyr | 0.11 (`find_package(CySkalyr 0.11)`) | `b4f0ab17dd084d68ef076300d04953c19e4a944f` (0.11.0) | Core |
-| CyKive | 0.4 with `CYKIVE_WITH_CYSKALYR=ON` (`find_package(CyKive 0.4)`) | `027eb99b39337570a0b7fad6d93e4e948e4e924e` (0.4.0) | CyOrbe::CyKive |
-| CyInsightLib | 0.1.0 | — | only when `CYORBE_TRACE_ENABLED` is 1, as one shared runtime for the process |
+| CySokl | 0.3.1 (through CySkalyr) | `b9a4545725c749f9423e568a0be0f49d4e69491f` (0.3.1) | Core |
+| CySkalyr | 0.11.1 (`find_package(CySkalyr 0.11.1)`) | `24ba251218c2eb33ded0c35f72d2fa1ba6d750be` (0.11.1) | Core |
+| CyKive | 0.4.1 with `CYKIVE_WITH_CYSKALYR=ON` (`find_package(CyKive 0.4.1)`) | `a972acb23ed6dae40ebc2f9749e9ead91a0dffe6` (0.4.1) | CyOrbe::CyKive |
+| CyInsightLib | 0.1.1 (`find_package(CyInsightLib 0.1.1)`) | `bc844721f2c1be0d037cc506be4f7d0d921329a4` (tag `v0.1.1`) | only when `CYORBE_TRACE_ENABLED` is 1, as one shared runtime for the process |
 
 ## Grouping sources (unity build)
 

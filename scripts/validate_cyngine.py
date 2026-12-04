@@ -6,6 +6,8 @@ Ninja, its toolchain file, its compiler options (CYORBE_CYNGINE_STRICT) and its 
     python scripts/validate_cyngine.py                          # the four tiers on this host
     python scripts/validate_cyngine.py --wsl                    # (Windows) also on Linux, in WSL
     python scripts/validate_cyngine.py --tiers Test Shipping
+    python scripts/validate_cyngine.py --cyinsight-source <CyInsightLib checkout>
+        # CYORBE_TRACE on in Debug / Development / Test, as in the engine (Shipping keeps it off)
 
 CySokl, CySkalyr and CyKive (with its CySkalyr adapter) are compiled for each tier too, with the
 same toolchain and their own <LIB>_CYNGINE_TIER, from the LATEST COMMIT of their sibling checkouts
@@ -13,7 +15,8 @@ same toolchain and their own <LIB>_CYNGINE_TIER, from the LATEST COMMIT of their
 written into their checkouts. CyOrbe is built with CyOrbe::CyKive, its tests and examples.
 
 The engine must have been prepared on this machine (CyngineCore/Scripts/Setup.ps1): the script
-uses its toolchain files and never downloads anything. Exit code 0 only if every tier passed.
+uses its toolchain files and never downloads anything: with --cyinsight-source, CyInsightLib (v0.1.1,
+the revision cmake/CyOrbeTracing.cmake pins) is built from that local checkout. Exit code 0 only if every tier passed.
 """
 
 from __future__ import annotations
@@ -101,18 +104,22 @@ def build_dependency(lib: str, tier: str, engine: Path, prefix: Path) -> None:
     run([str(cmake), "--install", str(build_dir), "--prefix", str(prefix)])
 
 
-def run_tier(tier: str, engine: Path) -> None:
+def run_tier(tier: str, engine: Path, cyinsight: Path | None) -> None:
     cmake, ctest, chain, name = host_tools(engine)
+    trace = cyinsight is not None and tier != "Shipping"
     prefix = ROOT / "build" / "deps" / f"cyngine-{name.lower()}-{tier.lower()}-prefix"
     if prefix.exists():
         shutil.rmtree(prefix)
     for lib in deps.DEPENDENCIES:
         build_dependency(lib, tier, engine, prefix)
-    build_dir = ROOT / "build" / "cyngine" / f"{name.lower()}-{tier.lower()}"
-    run([str(cmake), "-S", str(ROOT), "-B", str(build_dir), *common_args(chain, tier),
-         f"-DCMAKE_PREFIX_PATH={prefix.as_posix()}",
-         "-DCYORBE_BUILD_TESTS=ON", "-DCYORBE_BUILD_EXAMPLES=ON", "-DCYORBE_BUILD_MEASUREMENTS=ON",
-         "-DCYORBE_ENABLE_CYKIVE=ON", "-DCYORBE_TRACE=OFF", f"-DCYORBE_CYNGINE_TIER={tier}"])
+    build_dir = ROOT / "build" / "cyngine" / f"{name.lower()}-{tier.lower()}{'-trace' if trace else ''}"
+    cmd = [str(cmake), "-S", str(ROOT), "-B", str(build_dir), *common_args(chain, tier),
+           f"-DCMAKE_PREFIX_PATH={prefix.as_posix()}",
+           "-DCYORBE_BUILD_TESTS=ON", "-DCYORBE_BUILD_EXAMPLES=ON", "-DCYORBE_BUILD_MEASUREMENTS=ON",
+           "-DCYORBE_ENABLE_CYKIVE=ON", f"-DCYORBE_TRACE={'ON' if trace else 'OFF'}", f"-DCYORBE_CYNGINE_TIER={tier}"]
+    if trace:
+        cmd += [f"-DFETCHCONTENT_SOURCE_DIR_CYINSIGHTLIB={cyinsight.as_posix()}"]
+    run(cmd)
     run([str(cmake), "--build", str(build_dir), "--parallel"])
     run([str(ctest), "--test-dir", str(build_dir), "--output-on-failure"])
 
@@ -127,7 +134,8 @@ def run_wsl(args: argparse.Namespace) -> None:
     if wsl is None:
         raise SystemExit("error: WSL is not available")
     run([wsl, "--cd", to_wsl_path(wsl, ROOT), "--", "python3", "scripts/validate_cyngine.py",
-         "--engine", to_wsl_path(wsl, args.engine), "--tiers", *args.tiers])
+         "--engine", to_wsl_path(wsl, args.engine), "--tiers", *args.tiers,
+         *(["--cyinsight-source", to_wsl_path(wsl, Path(args.cyinsight_source))] if args.cyinsight_source else [])])
 
 
 def main() -> int:
@@ -136,7 +144,10 @@ def main() -> int:
                         help="CyngineCore checkout (default: $CYNGINE_ROOT or ../CyngineCore)")
     parser.add_argument("--tiers", nargs="+", default=TIERS, choices=TIERS)
     parser.add_argument("--wsl", action="store_true", help="Windows: also run the tiers on Linux in WSL")
+    parser.add_argument("--cyinsight-source", default=None,
+                        help="local CyInsightLib checkout: CYORBE_TRACE on in every tier but Shipping")
     args = parser.parse_args()
+    cyinsight = Path(args.cyinsight_source).resolve() if args.cyinsight_source else None
 
     rows: list[tuple[str, bool, float]] = []
 
@@ -152,7 +163,7 @@ def main() -> int:
         rows.append((label, ok, time.monotonic() - start))
 
     for tier in args.tiers:
-        step(f"{platform.system()} {tier}", lambda t=tier: run_tier(t, args.engine))
+        step(f"{platform.system()} {tier}", lambda t=tier: run_tier(t, args.engine, cyinsight))
     if args.wsl and platform.system() == "Windows":
         step("Linux (WSL), every requested tier", lambda: run_wsl(args))
 

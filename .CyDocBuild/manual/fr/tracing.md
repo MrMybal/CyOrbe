@@ -17,7 +17,7 @@ python scripts/build.py --preset trace
 ctest --preset trace --output-on-failure
 ```
 
-Le fournisseur réutilise d'abord la cible `CyInsightLib::CyInsightLib` de l'application parente, puis cherche un paquet CyInsightLib 0.1.0 installé. Sinon, il récupère le dépôt Git privé officiel à la révision `fc67532b4e4d4a848820e537b594ccb003ef3895`, conformément au [guide d'intégration CyInsightLib](https://github.com/MrMybal/CyInsightLib/blob/main/docs/Integration.md). Utilisez votre gestionnaire d'identifiants Git ; les identifiants n'ont leur place ni dans les fichiers CMake ni dans les URL. Le runtime récupéré est partagé et ses options restent limitées à cette dépendance.
+Le fournisseur réutilise d'abord la cible `CyInsightLib::CyInsightLib` de l'application parente, puis cherche un paquet CyInsightLib 0.1.1 installé. Sinon, il récupère le dépôt Git public à la révision `bc844721f2c1be0d037cc506be4f7d0d921329a4` (étiquette `v0.1.1`), conformément au [guide d'intégration CyInsightLib](https://github.com/MrMybal/CyInsightLib/blob/main/docs/Integration.md). Le runtime récupéré est partagé et ses options restent limitées à cette dépendance.
 
 Pour configurer hors ligne, fournissez un paquet installé compatible dans `CMAKE_PREFIX_PATH` ou faites pointer `FETCHCONTENT_SOURCE_DIR_CYINSIGHTLIB` vers une copie de la révision figée. La compilation normale avec `CYORBE_TRACE=OFF` ne télécharge ni ne lie CyInsightLib et n'évalue pas les arguments du suivi. Le suivi est indépendant de l'optimisation et ne modifie pas l'état de la simulation.
 
@@ -54,6 +54,6 @@ L'hôte peut appeler `session.Read()` hors des traitements mesurés pour obtenir
 
 Utilisez un seul runtime partagé CyInsightLib compatible par processus. Fournissez-le dans la racine de l'application avant `add_subdirectory(CyOrbe)` et liez cette même cible à l'exécutable. CyOrbe applique les paramètres de suivi uniquement à ses propres cibles. Le compilateur, l'architecture, la bibliothèque standard et les paramètres d'exécution C/C++ doivent correspondre à ceux du paquet de suivi.
 
-Un paquet CyOrbe instrumenté installé séparément appelle `find_dependency(CyInsightLib 0.1.0 CONFIG)` et rétablit le lien des bibliothèques statiques vers ce runtime. Installez CyInsightLib séparément ; une compilation récupérée par Git n'intègre pas de SDK privé au préfixe CyOrbe. Fournissez les deux installations dans `CMAKE_PREFIX_PATH`, ainsi que les préfixes habituels de CySkalyr/CySokl et éventuellement CyKive.
+Un paquet CyOrbe instrumenté installé séparément appelle `find_dependency(CyInsightLib 0.1.1 CONFIG)` et rétablit le lien des bibliothèques statiques vers ce runtime. Installez CyInsightLib séparément ; une compilation récupérée par Git n'intègre pas de SDK privé au préfixe CyOrbe. Fournissez les deux installations dans `CMAKE_PREFIX_PATH`, ainsi que les préfixes habituels de CySkalyr/CySokl et éventuellement CyKive.
 
 Les exemples et tests de CyOrbe copient les DLL nécessaires à côté de leurs exécutables sous Windows. L'application consommatrice doit déployer une seule `CyInsightLib.dll` ou résoudre la même `.so`/`.dylib` via les chemins de chargement de sa plateforme. Arrêtez le suivi et rejoignez les producteurs avant de décharger un module possédant les descriptions d'instrumentation. Ne gérez pas les sessions depuis `DllMain` ni les destructeurs statiques de DLL.

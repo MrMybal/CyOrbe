@@ -17,7 +17,7 @@ python scripts/build.py --preset trace
 ctest --preset trace --output-on-failure
 ```
 
-The provider first reuses a parent application's `CyInsightLib::CyInsightLib` target, then looks for an installed CyInsightLib 0.1.0 package. Otherwise it fetches the official private Git repository at revision `fc67532b4e4d4a848820e537b594ccb003ef3895`, matching the [CyInsightLib integration guide](https://github.com/MrMybal/CyInsightLib/blob/main/docs/Integration.md). Use your Git credential manager; credentials do not belong in CMake files or URLs. A fetched runtime is shared and its options are scoped to that dependency.
+The provider first reuses a parent application's `CyInsightLib::CyInsightLib` target, then looks for an installed CyInsightLib 0.1.1 package. Otherwise it fetches the public Git repository at revision `bc844721f2c1be0d037cc506be4f7d0d921329a4` (tag `v0.1.1`), matching the [CyInsightLib integration guide](https://github.com/MrMybal/CyInsightLib/blob/main/docs/Integration.md). A fetched runtime is shared and its options are scoped to that dependency.
 
 For offline configuration, supply a compatible installed package in `CMAKE_PREFIX_PATH`, or point `FETCHCONTENT_SOURCE_DIR_CYINSIGHTLIB` to a checkout of the pinned revision. The normal `CYORBE_TRACE=OFF` build neither downloads nor links CyInsightLib, and tracing arguments are not evaluated. Tracing is independent of optimization and does not change the simulation's state.
 
@@ -54,6 +54,6 @@ The host can call `session.Read()` outside measured work to retrieve collected s
 
 Use one compatible shared CyInsightLib runtime per process. Provide it in the application's root before `add_subdirectory(CyOrbe)`, and link that same target into the executable. CyOrbe only applies tracing settings to its own targets. Compiler, architecture, standard library and C/C++ runtime settings must match the runtime package.
 
-A separately installed trace-enabled CyOrbe package calls `find_dependency(CyInsightLib 0.1.0 CONFIG)` and restores the static libraries' link to that runtime. Install CyInsightLib separately; a fetched build does not embed a private SDK in the CyOrbe prefix. Set `CMAKE_PREFIX_PATH` to both installations, alongside the normal CySkalyr/CySokl and optional CyKive prefixes.
+A separately installed trace-enabled CyOrbe package calls `find_dependency(CyInsightLib 0.1.1 CONFIG)` and restores the static libraries' link to that runtime. Install CyInsightLib separately; a fetched build does not embed a private SDK in the CyOrbe prefix. Set `CMAKE_PREFIX_PATH` to both installations, alongside the normal CySkalyr/CySokl and optional CyKive prefixes.
 
 CyOrbe's examples/tests copy dependent DLLs beside their executables on Windows. The consuming application must deploy one `CyInsightLib.dll`, or resolve the same `.so`/`.dylib` through its platform's loader paths. Stop tracing and join producers before unloading a module that owns instrumentation descriptions. Do not manage sessions from `DllMain` or static DLL destructors.

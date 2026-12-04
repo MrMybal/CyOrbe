@@ -1,10 +1,10 @@
 # CyOrbe Validation & Benchmarks
 
-Results of CyOrbe **0.3.0**, validated against the latest commit of each dependency: CySokl 0.3.0 (`db9846e`), CySkalyr 0.11.0 (`b4f0ab1`) and CyKive 0.4.0 (`027eb99`). The four presets, the four Windows tiers and the Linux Development, Test and Shipping tiers ran with CySokl `2648905`, the Linux Debug tier with `db9846e`; the two commits differ only in documentation and the Android scripts, not in the sources that are built. The bytes of the six formats and the determinism fingerprints are those of 0.2.x. The benchmark figures below were measured with 0.2.0 (CySkalyr 0.8.0, CyKive 0.3.0). The figures of 0.1.0 are kept in the git history of this file.
+Results of CyOrbe **0.3.1**, validated against the latest commit of each dependency: CySokl 0.3.1 (`b9a4545`), CySkalyr 0.11.1 (`24ba251`), CyKive 0.4.1 (`a972acb`) and, for the trace, CyInsightLib 0.1.1 (`bc84472`, tag `v0.1.1`). The bytes of the six formats and the determinism fingerprints are those of 0.2.x. The benchmark figures below were measured with 0.2.0 (CySkalyr 0.8.0, CyKive 0.3.0). The figures of 0.1.0 are kept in the git history of this file.
 
 ## 1. Automated Validation Matrix
 
-Executed via `python scripts/validate.py --install-release` on Windows x64 (MSVC 19.44, Ninja, `/W4 /permissive- /fp:precise`, zero warnings). For every preset, `scripts/deps.py` builds CySokl, CySkalyr and CyKive (with its CySkalyr adapter) from the latest commit of their checkouts, in the preset's configuration:
+Executed via `python scripts/validate.py --presets debug release asan shared trace` on Windows x64 (MSVC 19.40, Ninja, `/W4 /permissive- /fp:precise`, zero warnings). For every preset, `scripts/deps.py` builds CySokl, CySkalyr and CyKive (with its CySkalyr adapter) from the latest commit of their checkouts, in the preset's configuration:
 
 | Preset | CySokl / CySkalyr / CyKive | Targets Built | Test Suites | Result |
 | --- | --- | --- | --- | --- |
@@ -12,24 +12,27 @@ Executed via `python scripts/validate.py --install-release` on Windows x64 (MSVC
 | `release` | Release, `build/deps/windows-release` | `Core`, `CAbi`, `CyKive` | 11/11 | **PASS** |
 | `asan` | ASan-instrumented, `build/deps/windows-asan` | `Core`, `CAbi`, `CyKive` | 11/11 under `/fsanitize=address` | **PASS** |
 | `shared` | shared CySokl and CySkalyr (`cysokl.dll`, `cyskalyr.dll`), `build/deps/windows-shared` | `Core`, `CAbi`, `CyKive` | 11/11 | **PASS** |
+| `trace` | Release, `build/deps/windows-release`; CyInsightLib v0.1.1 fetched from GitHub (`bc84472`), shared | `Core`, `CAbi`, `CyKive` | 11/11 with `CYORBE_TRACE=ON` | **PASS** |
 
 The 11 suites: `TracingRegression`, `Contracts`, `ArchetypeQueryRegression`, `RelationsPrefabRegression`, `SchedulerDeterminismRegression`, `CySkalyrLink`, `ShutdownAllocationRegression`, `CAbiRegression`, `CyKivePersistenceRegression`, `FormatVersionRegression`, `FormatBytesRegression`.
 
-Under Cyngine's conditions (`python scripts/validate_cyngine.py --wsl`: the engine's Clang 23.1.7, CMake 4.5.1, Ninja 1.13.2, its toolchain file, `CYORBE_CYNGINE_TIER`; CySokl, CySkalyr and CyKive built in the same tier):
+Under Cyngine's conditions (`python scripts/validate_cyngine.py --wsl`, then again with `--cyinsight-source` for the trace: the engine's Clang 23.1.7, CMake 4.5.1, Ninja 1.13.2, its toolchain file, `CYORBE_CYNGINE_TIER`; CySokl, CySkalyr and CyKive built in the same tier):
 
 | Platform | Debug | Development | Test | Shipping |
 | --- | --- | --- | --- | --- |
 | Windows x64 (clang-cl 23.1.7, `/MD`, MSVC STL 14.44) | 11/11 | 11/11 | 11/11 | 11/11 |
 | Linux x64 (WSL Ubuntu 24.04, clang++ 23.1.7, libstdc++) | 11/11 | 11/11 | 11/11 | 11/11 |
+| Windows x64, `CYORBE_TRACE=ON` (CyInsightLib v0.1.1) | 11/11 | 11/11 | 11/11 | — (trace off, 11/11) |
+| Linux x64, `CYORBE_TRACE=ON` (CyInsightLib v0.1.1) | 11/11 | 11/11 | 11/11 | — (trace off, 11/11) |
 
-`CyOrbe::CyKive` is built with CyKive's CySkalyr adapter (`CyKive::CySkalyr`, `cykive/reflect/CySkalyrAdapters.h`), checked at configuration by a trial compilation. A CyKive older than 0.4 is refused: `-DCYORBE_ENABLE_CYKIVE=ON` stops with "requested version 0.4", `AUTO` warns and builds Core and CAbi.
+`CyOrbe::CyKive` is built with CyKive's CySkalyr adapter (`CyKive::CySkalyr`, `cykive/reflect/CySkalyrAdapters.h`), checked at configuration by a trial compilation. A CyKive older than 0.4.1 is refused: `-DCYORBE_ENABLE_CYKIVE=ON` stops with "requested version 0.4.1", `AUTO` warns and builds Core and CAbi.
 
-Earlier platforms (0.2.1, same formats): Linux x64 with GCC 13.3 and Clang 18.1, static and shared, and Android arm64-v8a (NDK 27.2, Meta Quest 3) gave the bytes of `tests/data/format-v2`; they were not run again for 0.3.0. macOS has never been built.
+Earlier platforms (0.2.1, same formats): Linux x64 with GCC 13.3 and Clang 18.1, static and shared, and Android arm64-v8a (NDK 27.2, Meta Quest 3) gave the bytes of `tests/data/format-v2`; they were not run again for 0.3.x. For 0.3.1 the Android arm64-v8a prefix (`build/install/android-arm64`, NDK 27.2, API 26, Core and CAbi) was built and installed, not run on a device. macOS has never been built.
 
 ### Verified Contracts & Regressions
-- `CySkalyrLink`: `cyskalyr::linkedVersion() == kCySkalyrVersion` (0.11 or later, CySokl 0.3 or later), `cysokl::linkedVersion() == kCySoklVersion`, CySkalyr built against the CySokl that is linked, and `floatEnvironmentIsStrict()` / `libraryFloatEnvironmentIsStrict()` (no contraction, no fast-math).
+- `CySkalyrLink`: `cyskalyr::linkedVersion() == kCySkalyrVersion` (0.11.1 or later, CySokl 0.3.1 or later), `cysokl::linkedVersion() == kCySoklVersion`, CySkalyr built against the CySokl that is linked, and `floatEnvironmentIsStrict()` / `libraryFloatEnvironmentIsStrict()` (no contraction, no fast-math).
 - `FormatVersionRegression`: world documents (binary and JSON), prefab override patches and replication packets of version 2 round-trip; versions 1 and 3, documents without a version and header-less packets are refused with `StatusCode::Unsupported` and a message naming the version. Real data written by CyOrbe 0.1.0 (a `.cykive` world, a JSON world, a prefab patch and a replication packet) was also checked: all four are refused.
-- `FormatBytesRegression`: the world document (binary and JSON), the prefab asset, the prefab override patch and the two replication packets of a fixed scene are byte-identical to `tests/data/format-v2` (recorded with CyKive 0.3.0, provenance in its `README.md`); the test requires CyKive 0.4 or later at compile time.
+- `FormatBytesRegression`: the world document (binary and JSON), the prefab asset, the prefab override patch and the two replication packets of a fixed scene are byte-identical to `tests/data/format-v2` (recorded with CyKive 0.3.0, provenance in its `README.md`); the test requires CyKive 0.4.1 or later at compile time.
 - `sizeof(EntityId) == 8` (`32 idx | 20 gen | 12 flags`), O(1) recycling, stale handle rejection.
 - `kChunkSizeBytes == 16384`, `kChunkAlignment == 64`, every SoA column pointer verified `% 64 == 0` in C++ and pure C11 (`CAbiRegression.c`).
 - `LocalTransform` / `WorldTransform` are `cyskalyr::DTransform` (80 bytes, trivially copyable, standard layout: `static_assert`).
@@ -44,7 +47,7 @@ Earlier platforms (0.2.1, same formats): Linux x64 with GCC 13.3 and Clang 18.1,
 - `ShutdownAllocationRegression` (new in 0.3.0): with the global `operator new` replaced, worlds, schedulers, command buffers (component types with names longer than any small-string buffer), `WorkStealingJobSystem` and `add<T>()` on a dead entity leave no heap block once destroyed (0 blocks, 0 bytes).
 - `RelationsPrefabRegression` (0.3.0): roots created after the last `ChildOf` change receive `WorldTransform == LocalTransform`, also for 6,000 of them in parallel (same hash as on one thread); `Hierarchy::levelParents`, `RelationStore::forEachOutgoing` / `looseEdgeCount`, and the `InSector` sources after entities hop between sectors.
 - `CyKivePersistenceRegression` (0.3.0): save, load, save gives the same bytes in binary and JSON (the tick is read back); a world saved, loaded and advanced by 5 steps gives the bytes and `stateHash64()` of the original advanced by 5 steps; `SectorStreamer::setBackgroundRunner` (nothing runs until the host runs the task, a load in flight is not handed out twice); `SectorManager::rebuild` on a loaded world; an entity without `PersistentId` never takes the id of one that has it.
-- CMake package export installed & verified at `build/install` (`CyOrbeConfig.cmake` with `find_dependency(CySkalyr 0.11)` and `find_dependency(CyKive 0.4)`, `CyOrbeTargets.cmake`, `cyorbe_core.lib`, `cyorbe_cabi.lib`, `cyorbe_cykive.lib`), consumed by a separate project through `find_package(CyOrbe 0.3)`.
+- CMake package export installed through `scripts/install_prefix.py` (staged, every file checked against the repository) at `build/install` (`CyOrbeConfig.cmake` with `find_dependency(CySkalyr 0.11.1)`, `find_dependency(CyKive 0.4.1)` and, traced, `find_dependency(CyInsightLib 0.1.1)`, `CyOrbeTargets.cmake`, `cyorbe_core.lib`, `cyorbe_cabi.lib`, `cyorbe_cykive.lib`), consumed by a separate project through `find_package(CyOrbe 0.3.1)` with the installed prefixes of CySokl 0.3.1, CySkalyr 0.11.1 and CyKive 0.4.1 (Core, CAbi and CyKive linked, version 0.3.1 read back).
 
 ### Results against 0.1.0
 - Transform propagation with identity rotations, sectors of an explicit size and everything that does not rotate: identical bits.

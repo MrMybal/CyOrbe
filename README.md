@@ -9,7 +9,7 @@
     <td width="400" align="center" valign="middle"><strong>CyOrbe</strong></td>
     <td width="300" align="right" valign="top">
       <p><sub>Library license</sub><br><a href="LICENSE"><strong>MIT</strong></a></p>
-      <p><sub>Version</sub><br><a href="VERSION.md"><strong>0.3.0</strong></a><br><strong>Source distribution</strong></p>
+      <p><sub>Version</sub><br><a href="VERSION.md"><strong>0.3.1</strong></a><br><strong>Source distribution</strong></p>
     </td>
   </tr>
 </table>
@@ -18,7 +18,7 @@
 
 A C++20 Entity Component System and world manager for engine, simulation and tooling developers. CyOrbe provides data-oriented storage, typed queries, hierarchies, prefabs and a parallel scheduler as the world layer of Cyngine, on top of CySkalyr, the shared maths library of Cyngine.
 
-> **0.3.0 · Source distribution**
+> **0.3.1 · Source distribution**
 >
 > Build the library from source. Read the [version notes and limitations](VERSION.md) before integrating it.
 
@@ -26,7 +26,7 @@ A C++20 Entity Component System and world manager for engine, simulation and too
 
 Create entities, attach ordinary C++ components and process matching data in contiguous chunks. Group systems into ordered phases, declare their access to components and defer structural changes to synchronization points. A pure C interface supports FFI hosts; language bindings are supplied by the consuming application.
 
-`CyOrbe::Core` and `CyOrbe::CAbi` depend on two Cyngine libraries: **CySkalyr 0.11** (maths: vectors, quaternions, transforms, sectors) and **CySokl 0.3** (foundation), and on nothing else outside the C++ standard library. The optional `CyOrbe::CyKive` target adds persistence, sector streaming, delta snapshots and rollback using CyKive.
+`CyOrbe::Core` and `CyOrbe::CAbi` depend on two Cyngine libraries: **CySkalyr 0.11.1** (maths: vectors, quaternions, transforms, sectors) and **CySokl 0.3.1** (foundation), and on nothing else outside the C++ standard library. The optional `CyOrbe::CyKive` target adds persistence, sector streaming, delta snapshots and rollback using CyKive.
 
 Conventions are those of every Cyngine library: **+X forward, +Y right, +Z up, left-handed, 1 unit = 1 cm**. World transforms are `cyskalyr::DTransform` (f64), and every result is the same bits on every machine.
 
@@ -36,7 +36,7 @@ Conventions are those of every Cyngine library: **+X forward, +Y right, +Z up, l
 - **Queries:** `Read<T>`, `Write<T>`, inclusion/exclusion filters, chunk iteration, parallel chunk iteration and chunk-level `Changed<T>` filters.
 - **World structure:** built-in relations, f64 transforms (`cyskalyr::DTransform`), hierarchical prefabs, instance overrides, observers and in-memory sectors (`cyskalyr::SectorCoord`, cubes of 655.36 m by default).
 - **Scheduling:** six ordered phases, declared read/write conflicts and canonical command-buffer playback.
-- **Optional persistence:** binary `.cykive` and JSON serialization (format version 2), registered schema migrations, prefab patches, asynchronous sector loading, delta snapshots and rollback history. Data of CyOrbe 0.1 is refused with a clear message. Requires CyKive 0.4 or later with its CySkalyr adapter.
+- **Optional persistence:** binary `.cykive` and JSON serialization (format version 2), registered schema migrations, prefab patches, asynchronous sector loading, delta snapshots and rollback history. Data of CyOrbe 0.1 is refused with a clear message. Requires CyKive 0.4.1 or later with its CySkalyr adapter.
 - **Manual:** English and French documentation generated with CyDoc **0.2.0**, readable from local files.
 
 ---
@@ -45,7 +45,7 @@ Conventions are those of every Cyngine library: **+X forward, +Y right, +Z up, l
 
 CyOrbe is a library built from source. Use a C++20 compiler, CMake **3.24+**, and Ninja for the supplied presets. Windows x64/MSVC is the locally exercised configuration. An Android ARM64 build helper is provided; other targets require their own validation.
 
-1. Install CySokl 0.3 and CySkalyr 0.11 (each with its own `scripts/build.py --install-prefix build/install`).
+1. Install CySokl 0.3.1 and CySkalyr 0.11.1 (each with its own `scripts/build.py --install-prefix build/install`).
 2. Clone this repository using the commands below, then build and install the targets required by your application.
 3. Use `find_package(CyOrbe 0.3 CONFIG REQUIRED)` and link `CyOrbe::Core`, `CyOrbe::CAbi`, or the optional `CyOrbe::CyKive`. The package finds CySkalyr (and through it CySokl) itself.
 
@@ -71,10 +71,10 @@ python scripts/validate.py   # debug, release, asan, shared, against the latest 
 
 The `shared` preset links the shared CySkalyr and CySokl. The installed packages of CySkalyr and CySokl are Release only: for the `debug` and `asan` presets, `scripts/deps.py` builds both from their committed `HEAD` (exported with `git archive`, uncommitted work is ignored), out of their trees, into `build/deps/` (nothing is written in their checkouts). One process must use a single copy of CySkalyr and CySokl: never mix a static and a shared one.
 
-To enable persistence, install [CyKive](https://github.com/MrMybal/CyKive) 0.4 or later with `-DCYKIVE_WITH_CYSKALYR=ON`, then configure with `-DCYORBE_ENABLE_CYKIVE=ON` and add `../CyKive/build/install` to `CMAKE_PREFIX_PATH`. `CyOrbe::CyKive` requires **CyKive 0.4 or later, built with its CySkalyr adapter** (`CYKIVE_WITH_CYSKALYR=ON`: target `CyKive::CySkalyr`, header `cykive/reflect/CySkalyrAdapters.h`). That header holds the only `cykive::TypeSchema` of the CySkalyr types (`CySkalyr.DVec3`, `CySkalyr.DQuat`, `CySkalyr.SectorCoord`, version 1): CyOrbe never specialises one itself. CMake checks the target and the canonical form by a trial compilation; without them `-DCYORBE_ENABLE_CYKIVE=ON` stops with the reason and `AUTO` warns and builds Core and CAbi only. `CyOrbe.FormatBytesRegression` compares every format with `tests/data/format-v2` (recorded with CyKive 0.3.0, the same bytes on Windows, Linux and Android). The default CMake configuration downloads no dependencies; optional tracing can fetch CyInsightLib. Python is only needed for the helper scripts; Node.js 22+ and CyDoc 0.2.0 are only needed to regenerate the manual.
+To enable persistence, install [CyKive](https://github.com/MrMybal/CyKive) 0.4.1 or later with `-DCYKIVE_WITH_CYSKALYR=ON`, then configure with `-DCYORBE_ENABLE_CYKIVE=ON` and add `../CyKive/build/install` to `CMAKE_PREFIX_PATH`. `CyOrbe::CyKive` requires **CyKive 0.4.1 or later, built with its CySkalyr adapter** (`CYKIVE_WITH_CYSKALYR=ON`: target `CyKive::CySkalyr`, header `cykive/reflect/CySkalyrAdapters.h`). That header holds the only `cykive::TypeSchema` of the CySkalyr types (`CySkalyr.DVec3`, `CySkalyr.DQuat`, `CySkalyr.SectorCoord`, version 1): CyOrbe never specialises one itself. CMake checks the target and the canonical form by a trial compilation; without them `-DCYORBE_ENABLE_CYKIVE=ON` stops with the reason and `AUTO` warns and builds Core and CAbi only. `CyOrbe.FormatBytesRegression` compares every format with `tests/data/format-v2` (recorded with CyKive 0.3.0, the same bytes on Windows, Linux and Android). The default CMake configuration downloads no dependencies; optional tracing can fetch CyInsightLib. Python is only needed for the helper scripts; Node.js 22+ and CyDoc 0.2.0 are only needed to regenerate the manual.
 
 ```cmake
-find_package(CyOrbe 0.3 CONFIG REQUIRED)   # finds CySkalyr 0.11 and CySokl 0.3
+find_package(CyOrbe 0.3 CONFIG REQUIRED)   # finds CySkalyr 0.11.1 and CySokl 0.3.1
 target_link_libraries(MyApp PRIVATE CyOrbe::Core)
 ```
 
@@ -92,10 +92,10 @@ CyOrbe uses the [MIT license](LICENSE). Copyright © 2026 MrMybal CyberAlien.
 
 | Library · source | License · terms | Use / scope |
 | --- | --- | --- |
-| CySkalyr 0.11 | MIT | Maths (vectors, quaternions, transforms, sectors); required by Core and CAbi. |
-| CySokl 0.3 | MIT | Foundation library used by CySkalyr; required by Core and CAbi. |
+| CySkalyr 0.11.1 | MIT | Maths (vectors, quaternions, transforms, sectors); required by Core and CAbi. |
+| CySokl 0.3.1 | MIT | Foundation library used by CySkalyr; required by Core and CAbi. |
 | [CyKive](https://github.com/MrMybal/CyKive) | [MIT](https://github.com/MrMybal/CyKive/blob/main/LICENSE) | Optional persistence target; not required by Core or CAbi. |
-| [CyInsightLib 0.1.0](https://github.com/MrMybal/CyInsightLib) | [MIT](Documentation/DocData/assets/licenses/CyInsightLib-LICENSE.txt) | Optional shared tracing runtime; only with `CYORBE_TRACE=ON`. |
+| [CyInsightLib 0.1.1](https://github.com/MrMybal/CyInsightLib) | [MIT](Documentation/DocData/assets/licenses/CyInsightLib-LICENSE.txt) | Optional shared tracing runtime; only with `CYORBE_TRACE=ON`. |
 | [CyDoc 0.2.0](https://github.com/MrMybal/CyDoc) | [MIT](Documentation/DocData/assets/licenses/CyDoc-LICENSE.txt) | Generated documentation reader and generation tooling; separate from the ECS runtime. |
 | [marked](https://github.com/markedjs/marked) | [MIT](Documentation/DocData/assets/licenses/marked-LICENSE.txt) | Markdown compilation while generating the manual. |
 | [PrismJS](https://github.com/PrismJS/prism) | [MIT](Documentation/DocData/assets/licenses/PrismJS-LICENSE.txt) | Code highlighting while generating the manual. |

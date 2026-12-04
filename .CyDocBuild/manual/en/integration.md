@@ -27,7 +27,7 @@ cmake -S . -B build "-DCMAKE_PREFIX_PATH=/path/to/CyOrbe/build/install;/path/to/
 cmake --build build
 ```
 
-Choose `CyOrbe::Core` for the world layer, `CyOrbe::CAbi` for a C-facing host, and `CyOrbe::CyKive` for persistence. `CyOrbe::CyOrbe` aggregates enabled modules. The exported package resolves CySkalyr 0.11 (and through it CySokl 0.3), so their prefixes must be discoverable too, and so must CyKive's for a persistence-enabled installation. Linking `CyOrbe::Core` gives your targets C++20, CySkalyr's headers and, on GCC and Clang, `-ffp-contract=off`.
+Choose `CyOrbe::Core` for the world layer, `CyOrbe::CAbi` for a C-facing host, and `CyOrbe::CyKive` for persistence. `CyOrbe::CyOrbe` aggregates enabled modules. The exported package resolves CySkalyr 0.11.1 (and through it CySokl 0.3.1), so their prefixes must be discoverable too, and so must CyKive's for a persistence-enabled installation. Linking `CyOrbe::Core` gives your targets C++20, CySkalyr's headers and, on GCC and Clang, `-ffp-contract=off`.
 
 ## Connect host services {#services}
 

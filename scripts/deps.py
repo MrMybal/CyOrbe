@@ -26,9 +26,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-REQUIRED_CYSOKL = (0, 3)
-REQUIRED_CYSKALYR = (0, 11)
-REQUIRED_CYKIVE = (0, 4)
+REQUIRED_CYSOKL = (0, 3, 1)
+REQUIRED_CYSKALYR = (0, 11, 1)
+REQUIRED_CYKIVE = (0, 4, 1)
 DEPENDENCIES = ("CySokl", "CySkalyr", "CyKive")
 
 # Must match what CyOrbe's own ASan translation units define (see cyorbe_apply_compile_options):
@@ -62,11 +62,11 @@ def installed_version(prefix: Path, package: str) -> tuple[int, ...] | None:
     return None
 
 
-def require_version(prefix: Path, package: str, required: tuple[int, int], how_to_fix: str) -> Path:
+def require_version(prefix: Path, package: str, required: tuple[int, ...], how_to_fix: str) -> Path:
     version = installed_version(prefix, package)
-    if version is None or version[0] != required[0] or version[:2] < required:
+    if version is None or version[0] != required[0] or version[:len(required)] < required:
         found = ".".join(map(str, version)) if version else "nothing"
-        raise SystemExit(f"error: {package} {required[0]}.{required[1]} or a later 0.x is needed in {prefix} "
+        raise SystemExit(f"error: {package} {'.'.join(map(str, required))} or a later 0.x is needed in {prefix} "
                          f"(found {found}). {how_to_fix}")
     return prefix
 

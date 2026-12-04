@@ -4,6 +4,16 @@
 
 The version is defined in `include/cyorbe/core/Version.h`, `src/core/Version.cpp` and `CMakeLists.txt`. While the major version is 0, every minor version may change the API, the ABI and the data formats.
 
+## 0.3.1 — CySokl 0.3.1, CySkalyr 0.11.1, CyKive 0.4.1 and CyInsightLib 0.1.1
+
+Built and validated against the latest commit of each dependency: **CySokl 0.3.1** (`b9a4545`), **CySkalyr 0.11.1** (`24ba251`), **CyKive 0.4.1** (`a972acb`) and, for the optional trace, **CyInsightLib 0.1.1** (`bc84472`, tag `v0.1.1`). No interface change, no result change: the bytes of the six formats of `tests/data/format-v2` and the determinism fingerprints are those of 0.3.0.
+
+- The requirements follow them: `find_package(CySkalyr 0.11.1)` (which brings CySokl 0.3.1), `find_package(CyKive 0.4.1)` for `CyOrbe::CyKive`, and `find_package(CyInsightLib 0.1.1)` with `CYORBE_TRACE=ON`; the installed package asks for the same versions through `find_dependency`. `scripts/deps.py` and the tests compare the patch number too.
+- The trace fetches CyInsightLib from its public repository at `bc844721f2c1be0d037cc506be4f7d0d921329a4` (v0.1.1, which adds script functions, explicit scopes and coroutine tracks; CyOrbe's instrumentation uses it unchanged).
+- Fix: on Windows, the shared runtimes (CySokl and CySkalyr in the shared variant, the trace runtime) are copied beside the executables once, through one target. A copy per executable let parallel links write the same DLL at the same time, and `CyOrbeShutdownAllocationTests` had no copy of its own (it ran only because the other executables had copied the DLLs first).
+- `scripts/validate_cyngine.py --cyinsight-source <CyInsightLib checkout>` runs the tiers Debug, Development and Test with `CYORBE_TRACE=ON`, as the engine does.
+- The official prefixes `build/install` (Windows x64, release) and `build/install/android-arm64` were reinstalled through the verified staging.
+
 ## 0.3.0 — validated against the latest CySokl, CySkalyr and CyKive; three defects found by Cyngine
 
 Built and validated against the latest commit of each dependency: **CySokl 0.3.0** (`db9846e`), **CySkalyr 0.11.0** (`b4f0ab1`) and **CyKive 0.4.0** (`027eb99`). The requirements follow them: `find_package(CySkalyr 0.11)` (which brings CySokl 0.3) and, for `CyOrbe::CyKive`, `find_package(CyKive 0.4)` with its CySkalyr adapter. The bytes of the six formats of `tests/data/format-v2` and the determinism fingerprints are unchanged.
