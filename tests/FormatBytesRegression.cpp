@@ -27,11 +27,10 @@
 #error "CYORBE_FORMAT_DATA_DIR must name the directory of the reference bytes"
 #endif
 
-// CyOrbe is validated against CyKive 0.4.1 (find_package(CyKive 0.4.1)). The delta encoding of CyKive
+// CyOrbe is validated against CyKive 0.5.0 (find_package(CyKive 0.5.0)). The delta encoding of CyKive
 // 0.1 gave other bytes for the patch and the replication packets.
-static_assert(cykive::kVersionMajor == 0 &&
-                  (cykive::kVersionMinor > 4 || (cykive::kVersionMinor == 4 && cykive::kVersionPatch >= 1)),
-              "CyOrbe requires CyKive 0.4.1 or later (tests/data/format-v2/README.md)");
+static_assert(cykive::kVersionMajor == 0 && cykive::kVersionMinor >= 5,
+              "CyOrbe requires CyKive 0.5.0 or later (tests/data/format-v2/README.md)");
 
 namespace {
 

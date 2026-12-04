@@ -90,9 +90,9 @@ it); the minimum versions are those commits' versions.
 
 | Library | Version required | Revision validated | Needed by |
 |---|---|---|---|
-| CySokl | 0.3.1 (through CySkalyr) | `b9a4545725c749f9423e568a0be0f49d4e69491f` (0.3.1) | Core |
-| CySkalyr | 0.11.1 (`find_package(CySkalyr 0.11.1)`) | `24ba251218c2eb33ded0c35f72d2fa1ba6d750be` (0.11.1) | Core |
-| CyKive | 0.4.1 with `CYKIVE_WITH_CYSKALYR=ON` (`find_package(CyKive 0.4.1)`) | `a972acb23ed6dae40ebc2f9749e9ead91a0dffe6` (0.4.1) | CyOrbe::CyKive |
+| CySokl | 0.3.1 (through CySkalyr) | `a2a6c2db879d62883dbf362215f814ddb6dfc73e` (0.3.1) | Core |
+| CySkalyr | 0.12.0 (`find_package(CySkalyr 0.12.0)`) | `a1414a456c77c6c38cd94f8012d2d67cb36ef8bf` (0.12.0) | Core |
+| CyKive | 0.5.0 with `CYKIVE_WITH_CYSKALYR=ON` (`find_package(CyKive 0.5.0)`) | `66360a64f3577ac2f4da02e3fe56f77870a0cf01` (0.5.0) | CyOrbe::CyKive |
 | CyInsightLib | 0.1.1 (`find_package(CyInsightLib 0.1.1)`) | `bc844721f2c1be0d037cc506be4f7d0d921329a4` (tag `v0.1.1`) | only when `CYORBE_TRACE_ENABLED` is 1, as one shared runtime for the process |
 
 ## Grouping sources (unity build)

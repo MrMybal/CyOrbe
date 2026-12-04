@@ -4,6 +4,14 @@
 
 La version est définie dans `include/cyorbe/core/Version.h`, `src/core/Version.cpp` et `CMakeLists.txt`. Tant que la version majeure vaut 0, chaque version mineure peut changer l'API, l'ABI et les formats de données.
 
+## 0.3.2 — CySkalyr 0.12.0 et CyKive 0.5.0
+
+Construite et validée contre le dernier commit de chaque dépendance : **CySkalyr 0.12.0** (`a1414a4`), **CySokl 0.3.1** (`a2a6c2d`), **CyKive 0.5.0** (`66360a6`) et, pour le suivi optionnel, **CyInsightLib 0.1.1** (`bc84472`, étiquette `v0.1.1`). Le commit de CySokl porte les mêmes sources que `b9a4545`, validé avec la 0.3.1 (son historique a été réécrit). Aucune interface ni aucun résultat ne change : les octets des six formats de `tests/data/format-v2` et les empreintes de déterminisme sont ceux de la 0.3.1.
+
+- Les exigences les suivent : `find_package(CySkalyr 0.12.0)` et, pour `CyOrbe::CyKive`, `find_package(CyKive 0.5.0)` ; le paquet installé demande les mêmes versions par `find_dependency`. CySkalyr 0.12.0 donne les bits de la 0.11 et ajoute des types (`Vec3A`, `Vec3Wide`, `Mat3Wide`) que CyOrbe n'utilise pas encore ; le SOVERSION de sa bibliothèque partagée vaut maintenant 0.12, un hôte qui lie le CySkalyr partagé livre son runtime 0.12 avec CyOrbe.
+- CyKive 0.5.0 ajoute le schéma `CySkalyr.Vec3A` à son adaptateur CySkalyr et garde les octets des 43 autres ; CyOrbe ne stocke aucun `Vec3A`, ses formats ne changent donc pas.
+- Les préfixes officiels `build/install` (Windows x64, release) et `build/install/android-arm64` ont été réinstallés par la mise en place vérifiée, à côté des préfixes de CySkalyr 0.12.0 et CyKive 0.5.0.
+
 ## 0.3.1 — CySokl 0.3.1, CySkalyr 0.11.1, CyKive 0.4.1 et CyInsightLib 0.1.1
 
 Construite et validée contre le dernier commit de chaque dépendance : **CySokl 0.3.1** (`b9a4545`), **CySkalyr 0.11.1** (`24ba251`), **CyKive 0.4.1** (`a972acb`) et, pour le suivi optionnel, **CyInsightLib 0.1.1** (`bc84472`, étiquette `v0.1.1`). Aucune interface ni aucun résultat ne change : les octets des six formats de `tests/data/format-v2` et les empreintes de déterminisme sont ceux de la 0.3.0.

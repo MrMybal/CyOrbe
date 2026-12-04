@@ -27,8 +27,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 REQUIRED_CYSOKL = (0, 3, 1)
-REQUIRED_CYSKALYR = (0, 11, 1)
-REQUIRED_CYKIVE = (0, 4, 1)
+REQUIRED_CYSKALYR = (0, 12, 0)
+REQUIRED_CYKIVE = (0, 5, 0)
 DEPENDENCIES = ("CySokl", "CySkalyr", "CyKive")
 
 # Must match what CyOrbe's own ASan translation units define (see cyorbe_apply_compile_options):

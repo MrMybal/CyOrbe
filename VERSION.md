@@ -4,6 +4,14 @@
 
 The version is defined in `include/cyorbe/core/Version.h`, `src/core/Version.cpp` and `CMakeLists.txt`. While the major version is 0, every minor version may change the API, the ABI and the data formats.
 
+## 0.3.2 — CySkalyr 0.12.0 and CyKive 0.5.0
+
+Built and validated against the latest commit of each dependency: **CySkalyr 0.12.0** (`a1414a4`), **CySokl 0.3.1** (`a2a6c2d`), **CyKive 0.5.0** (`66360a6`) and, for the optional trace, **CyInsightLib 0.1.1** (`bc84472`, tag `v0.1.1`). The CySokl commit carries the same sources as `b9a4545`, validated with 0.3.1 (its history was rewritten). No interface change, no result change: the bytes of the six formats of `tests/data/format-v2` and the determinism fingerprints are those of 0.3.1.
+
+- The requirements follow them: `find_package(CySkalyr 0.12.0)` and, for `CyOrbe::CyKive`, `find_package(CyKive 0.5.0)`; the installed package asks for the same versions through `find_dependency`. CySkalyr 0.12.0 gives the bits of 0.11 and adds types (`Vec3A`, `Vec3Wide`, `Mat3Wide`) that CyOrbe does not use yet; its shared library's SOVERSION is now 0.12: a host that links the shared CySkalyr ships its 0.12 runtime with CyOrbe.
+- CyKive 0.5.0 adds the schema `CySkalyr.Vec3A` to its CySkalyr adapter and keeps the bytes of the 43 others; CyOrbe stores no `Vec3A`, so its formats do not change.
+- The official prefixes `build/install` (Windows x64, release) and `build/install/android-arm64` were reinstalled through the verified staging, beside the prefixes of CySkalyr 0.12.0 and CyKive 0.5.0.
+
 ## 0.3.1 — CySokl 0.3.1, CySkalyr 0.11.1, CyKive 0.4.1 and CyInsightLib 0.1.1
 
 Built and validated against the latest commit of each dependency: **CySokl 0.3.1** (`b9a4545`), **CySkalyr 0.11.1** (`24ba251`), **CyKive 0.4.1** (`a972acb`) and, for the optional trace, **CyInsightLib 0.1.1** (`bc84472`, tag `v0.1.1`). No interface change, no result change: the bytes of the six formats of `tests/data/format-v2` and the determinism fingerprints are those of 0.3.0.

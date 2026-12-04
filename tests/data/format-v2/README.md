@@ -38,3 +38,7 @@ CyOrbe 0.3.1 — CySokl 0.3.1 (`b9a4545`), CySkalyr 0.11.1 (`24ba251`), CyKive 0
 the same bytes: Windows x64 (MSVC:
 `debug`, `release`, `asan`, `shared`, and `trace` in 0.3.1; clang-cl 23.1.7 in Cyngine's four tiers) and Linux x64 (Clang
 23.1.7 in Cyngine's four tiers, WSL). The references were not re-recorded.
+
+CyOrbe 0.3.2 — CySokl 0.3.1 (`a2a6c2d`), CySkalyr 0.12.0 (`a1414a4`), CyKive 0.5.0 (`66360a6`) — gives
+the same bytes too, on the same configurations (MSVC `debug`, `release`, `asan`, `shared`, `trace`;
+Clang 23.1.7 in Cyngine's four tiers on Windows and Linux). The references were not re-recorded.
