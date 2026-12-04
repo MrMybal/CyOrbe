@@ -10,7 +10,7 @@ next: quickstart
 
 ## A world built from components {#introduction}
 
-CyOrbe 0.2.2 is a C++20 Entity Component System and world manager built on CySkalyr, the maths library shared by every Cyngine library. Its frame is Cyngine's: +X forward, +Y right, +Z up, left-handed, 1 unit = 1 cm; world transforms are f64 and give the same bits on every machine. Use it to store simulation state, process matching components, organize hierarchies and coordinate systems in an engine or application. It is a library, so your host application supplies its user interface, rendering, physics and networking transport.
+CyOrbe 0.3.0 is a C++20 Entity Component System and world manager built on CySkalyr, the maths library shared by every Cyngine library. Its frame is Cyngine's: +X forward, +Y right, +Z up, left-handed, 1 unit = 1 cm; world transforms are f64 and give the same bits on every machine. Use it to store simulation state, process matching components, organize hierarchies and coordinate systems in an engine or application. It is a library, so your host application supplies its user interface, rendering, physics and networking transport.
 
 Entities identify objects; components contain their data. Entities with the same component signature share an archetype, whose chunks store component columns contiguously. Queries select those columns, and the scheduler coordinates declared read/write access.
 
@@ -29,9 +29,9 @@ Entities identify objects; components contain their data. Entities with the same
 
 | Target | Purpose | Dependency |
 | --- | --- | --- |
-| `CyOrbe::Core` | Entities, storage, queries, hierarchy, scheduler and in-memory sectors | C++ standard library, CySkalyr 0.6 and CySokl 0.2 |
+| `CyOrbe::Core` | Entities, storage, queries, hierarchy, scheduler and in-memory sectors | C++ standard library, CySkalyr 0.11 and CySokl 0.3 |
 | `CyOrbe::CAbi` | C-facing interface for application-provided bindings | Core |
-| `CyOrbe::CyKive` | Persistence, streaming, snapshots and rollback | Core and CyKive 0.3+ with its CySkalyr adapter |
+| `CyOrbe::CyKive` | Persistence, streaming, snapshots and rollback | Core and CyKive 0.4+ with its CySkalyr adapter |
 | `CyOrbe::CyOrbe` | Umbrella target | All targets enabled in the build |
 
 ## Use this manual {#navigation}

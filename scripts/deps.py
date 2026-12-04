@@ -1,19 +1,16 @@
 #!/usr/bin/env python3
-"""CySkalyr and CySokl packages for each CyOrbe configuration.
+"""CySokl, CySkalyr and CyKive packages for each CyOrbe configuration.
 
-CyOrbe links CySkalyr (maths), which brings CySokl (foundation). Both are installed as Release
-packages in their own checkouts (`<repo>/build/install`, `install-shared`, `install-linux`...).
-Two configurations cannot use those packages:
+CyOrbe links CySkalyr (maths), which brings CySokl (foundation), and CyOrbe::CyKive links CyKive
+with its CySkalyr adapter. CyOrbe always builds against the LATEST COMMIT of each of the three
+sibling checkouts (../CySokl, ../CySkalyr, ../CyKive, or CYSOKL_SOURCE_DIR / CYSKALYR_SOURCE_DIR /
+CYKIVE_SOURCE_DIR): the sources of the committed HEAD are exported with `git archive` (never
+uncommitted work in progress) and built OUT OF THEIR TREES, into build/deps/<host>-<variant>/ of this
+repository, with the configuration of the preset (Debug CRT for debug, AddressSanitizer for asan,
+shared CySokl and CySkalyr for shared). Nothing is ever written inside the checkouts. A variant is
+rebuilt only when the HEAD commit of one of the three checkouts changes.
 
-- MSVC Debug: the debug CRT (/MDd) cannot link a Release (/MD) static library;
-- AddressSanitizer: wants an instrumented CySokl and CySkalyr.
-
-For those, both libraries are built from the sibling checkouts (../CySokl, ../CySkalyr, or
-CYSOKL_SOURCE_DIR / CYSKALYR_SOURCE_DIR) OUT OF THEIR TREES, into build/deps/<host>-<variant>/ of
-this repository. Nothing is ever written inside the CySokl or CySkalyr checkouts. The sources are
-those of the COMMITTED HEAD of each checkout (exported with `git archive`), never uncommitted work in
-progress: the variants match the installed packages, which are built from commits. A variant is
-rebuilt only when the HEAD commit of either checkout changes.
+The minimum versions below are those of the latest commits: CyOrbe is validated against them.
 """
 
 from __future__ import annotations
@@ -29,8 +26,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-REQUIRED_CYSKALYR = (0, 6)
-REQUIRED_CYSOKL = (0, 2)
+REQUIRED_CYSOKL = (0, 3)
+REQUIRED_CYSKALYR = (0, 11)
+REQUIRED_CYKIVE = (0, 4)
+DEPENDENCIES = ("CySokl", "CySkalyr", "CyKive")
 
 # Must match what CyOrbe's own ASan translation units define (see cyorbe_apply_compile_options):
 # CyKive is a non-instrumented package, so every library in an MSVC ASan process turns the STL
@@ -102,71 +101,85 @@ def _cmake(args: list[str]) -> None:
     run_cmd(["cmake", *args])
 
 
+VARIANTS = {
+    # variant: (CMake build type, AddressSanitizer, shared CySokl and CySkalyr)
+    "debug": ("Debug", False, False),
+    "release": ("Release", False, False),
+    "asan": ("RelWithDebInfo", True, False),
+    "shared": ("Release", False, True),
+}
+# The trace preset (RelWithDebInfo, release CRT) links the release packages.
+PRESET_VARIANT = {"debug": "debug", "release": "release", "asan": "asan", "shared": "shared", "trace": "release"}
+
+
+def dependency_commits() -> dict[str, str]:
+    """HEAD commit of each sibling checkout (what every variant is built from)."""
+    return {name: _git(source_dir(name), "rev-parse", "HEAD") for name in DEPENDENCIES}
+
+
+def _on_off(flag: bool) -> str:
+    return "ON" if flag else "OFF"
+
+
 def build_variant(variant: str) -> Path:
-    """Builds (if needed) and returns the prefix holding CySokl + CySkalyr for 'debug' or 'asan'."""
-    if variant not in ("debug", "asan"):
+    """Builds (if needed) and returns the prefix holding CySokl + CySkalyr + CyKive for a variant."""
+    if variant not in VARIANTS:
         raise ValueError(variant)
-    (cysokl_src, cysokl_commit), (cyskalyr_src, cyskalyr_commit) = committed_source("CySokl"), committed_source("CySkalyr")
+    config, asan, shared = VARIANTS[variant]
+    sources = {name: committed_source(name) for name in DEPENDENCIES}
     variant_dir = ROOT / "build" / "deps" / f"{host_tag()}-{variant}"
     prefix = variant_dir / "prefix"
     stamp = variant_dir / "state.txt"
-    state = f"CySokl {cysokl_commit}\nCySkalyr {cyskalyr_commit}\n{MSVC_ASAN_DEFINES}"
+    state = "\n".join(f"{name} {commit}" for name, (_, commit) in sources.items()) + f"\n{MSVC_ASAN_DEFINES}"
     if (stamp.exists() and stamp.read_text(encoding="utf-8").strip() == state.strip()
-            and installed_version(prefix, "CySkalyr") and installed_version(prefix, "CySokl")):
+            and all(installed_version(prefix, name) for name in DEPENDENCIES)):
         return prefix
 
-    print(f"[CyOrbe] building CySokl {cysokl_commit[:12]} + CySkalyr {cyskalyr_commit[:12]} ({variant}) into {variant_dir.relative_to(ROOT)}")
-    for stale in (variant_dir / "cysokl", variant_dir / "cyskalyr", prefix):
+    built = " + ".join(f"{name} {commit[:12]}" for name, (_, commit) in sources.items())
+    print(f"[CyOrbe] building {built} ({variant}) into {variant_dir.relative_to(ROOT)}")
+    for stale in [variant_dir / name.lower() for name in DEPENDENCIES] + [prefix]:
         if stale.exists():
             shutil.rmtree(stale)
 
-    config = "Debug" if variant == "debug" else "RelWithDebInfo"
-    asan = variant == "asan"
-    common = ["-G", "Ninja", f"-DCMAKE_BUILD_TYPE={config}", f"-DCMAKE_INSTALL_PREFIX={prefix.as_posix()}"]
+    common = ["-G", "Ninja", f"-DCMAKE_BUILD_TYPE={config}", f"-DCMAKE_INSTALL_PREFIX={prefix.as_posix()}",
+              f"-DCMAKE_PREFIX_PATH={prefix.as_posix()}", "-DFETCHCONTENT_FULLY_DISCONNECTED=ON"]
     if asan and is_windows():
         common.append(f"-DCMAKE_CXX_FLAGS_INIT={MSVC_ASAN_DEFINES}")
 
-    _cmake(["-S", str(cysokl_src), "-B", str(variant_dir / "cysokl"), *common,
-            "-DCYSOKL_BUILD_TESTS=OFF", "-DCYSOKL_BUILD_EXAMPLES=OFF", "-DCYSOKL_BUILD_MEASUREMENTS=OFF",
-            "-DCYSOKL_INSTALL=ON", "-DCYSOKL_BUILD_SHARED=OFF", f"-DCYSOKL_SANITIZE_ADDRESS={'ON' if asan else 'OFF'}"])
-    _cmake(["--build", str(variant_dir / "cysokl")])
-    _cmake(["--install", str(variant_dir / "cysokl")])
+    def build(name: str, options: list[str]) -> None:
+        build_dir = variant_dir / name.lower()
+        _cmake(["-S", str(sources[name][0]), "-B", str(build_dir), *common, *options])
+        _cmake(["--build", str(build_dir)])
+        _cmake(["--install", str(build_dir)])
 
-    _cmake(["-S", str(cyskalyr_src), "-B", str(variant_dir / "cyskalyr"), *common,
-            f"-DCMAKE_PREFIX_PATH={prefix.as_posix()}",
-            "-DCYSKALYR_BUILD_TESTS=OFF", "-DCYSKALYR_BUILD_EXAMPLES=OFF", "-DCYSKALYR_BUILD_MEASUREMENTS=OFF",
-            "-DCYSKALYR_INSTALL=ON", "-DCYSKALYR_BUILD_SHARED=OFF",
-            f"-DCYSKALYR_SANITIZE_ADDRESS={'ON' if asan else 'OFF'}"])
-    _cmake(["--build", str(variant_dir / "cyskalyr")])
-    _cmake(["--install", str(variant_dir / "cyskalyr")])
+    build("CySokl", ["-DCYSOKL_BUILD_TESTS=OFF", "-DCYSOKL_BUILD_EXAMPLES=OFF", "-DCYSOKL_BUILD_MEASUREMENTS=OFF",
+                     "-DCYSOKL_INSTALL=ON", "-DCYSOKL_TRACE=OFF", f"-DCYSOKL_BUILD_SHARED={_on_off(shared)}",
+                     f"-DCYSOKL_SANITIZE_ADDRESS={_on_off(asan)}"])
+    build("CySkalyr", ["-DCYSKALYR_BUILD_TESTS=OFF", "-DCYSKALYR_BUILD_EXAMPLES=OFF",
+                       "-DCYSKALYR_BUILD_MEASUREMENTS=OFF", "-DCYSKALYR_INSTALL=ON", "-DCYSKALYR_TRACE=OFF",
+                       f"-DCYSKALYR_BUILD_SHARED={_on_off(shared)}", f"-DCYSKALYR_SANITIZE_ADDRESS={_on_off(asan)}"])
+    # CyKive is a static library only, built with its CySkalyr adapter (the shared
+    # cykive::TypeSchema of the cyskalyr:: types that CyOrbe::CyKive stores).
+    build("CyKive", ["-DCYKIVE_BUILD_TESTS=OFF", "-DCYKIVE_BUILD_EXAMPLES=OFF", "-DCYKIVE_BUILD_MEASUREMENTS=OFF",
+                     "-DCYKIVE_BUILD_CLI=OFF", "-DCYKIVE_TRACE=OFF", "-DCYKIVE_WITH_CYSKALYR=ON",
+                     f"-DCYKIVE_SANITIZE_ADDRESS={_on_off(asan)}"])
 
     require_version(prefix, "CySokl", REQUIRED_CYSOKL, "The CySokl checkout is too old.")
     require_version(prefix, "CySkalyr", REQUIRED_CYSKALYR, "The CySkalyr checkout is too old.")
+    require_version(prefix, "CyKive", REQUIRED_CYKIVE, "The CyKive checkout is too old.")
     stamp.write_text(state + "\n", encoding="utf-8")
     return prefix
 
 
-def preinstalled(package: str, shared: bool) -> Path:
-    suffix = "" if is_windows() else f"-{host_tag()}"
-    prefix = source_dir(package) / "build" / f"install{suffix}{'-shared' if shared else ''}"
-    required = REQUIRED_CYSKALYR if package == "CySkalyr" else REQUIRED_CYSOKL
-    flag = " --shared" if shared else ""
-    return require_version(prefix, package, required,
-                           f"Run 'python scripts/build.py{flag} --install-prefix {prefix.relative_to(prefix.parents[1]).as_posix()}' "
-                           f"in {prefix.parents[1]}.")
-
-
 def prefix_path(preset: str, cykive_prefix: str | None = None) -> list[Path]:
-    """CMAKE_PREFIX_PATH entries for a CyOrbe preset (debug, release, asan, shared, trace)."""
-    if preset in ("debug", "asan"):
-        paths = [build_variant(preset)]
-    elif preset in ("release", "shared", "trace"):
-        shared = preset == "shared"
-        paths = [preinstalled("CySkalyr", shared), preinstalled("CySokl", shared)]
-    else:
+    """CMAKE_PREFIX_PATH entries for a CyOrbe preset (debug, release, asan, shared, trace).
+
+    A CyKive prefix given explicitly comes first, so that it wins over the one built from ../CyKive."""
+    if preset not in PRESET_VARIANT:
         raise SystemExit(f"error: unknown preset {preset}")
+    paths = [build_variant(PRESET_VARIANT[preset])]
     if cykive_prefix:
-        paths.append(Path(cykive_prefix).resolve())
+        paths.insert(0, Path(cykive_prefix).resolve())
     return paths
 
 

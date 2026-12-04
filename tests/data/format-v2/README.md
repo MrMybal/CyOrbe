@@ -32,3 +32,8 @@ three delta-coded files (`overrides.bin` 164 bytes, `replication-full.bin` 1239,
 Verified identical on: Windows x64 (MSVC 19.40: `release`, `asan`, `shared`), Linux x64 (GCC 13.3 and
 Clang 18.1, static; GCC shared) and Android arm64-v8a (NDK 27.2, Meta Quest 3, Android 14), with CySkalyr 0.7.0, again with 0.8.0
 (`a54eb5f`), and with CySkalyr 0.10.0 (`cb58923`) and CyKive 0.4.0 (`050b05a`).
+
+CyOrbe 0.3.0, validated against the latest commit of each dependency — CySokl 0.3.0 (`db9846e`),
+CySkalyr 0.11.0 (`b4f0ab1`) and CyKive 0.4.0 (`027eb99`) — gives the same bytes: Windows x64 (MSVC:
+`debug`, `release`, `asan`, `shared`; clang-cl 23.1.7 in Cyngine's four tiers) and Linux x64 (Clang
+23.1.7 in Cyngine's four tiers, WSL). The references were not re-recorded.

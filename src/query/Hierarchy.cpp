@@ -20,6 +20,7 @@ void Hierarchy::sync(const World& world) {
 void Hierarchy::rebuild(const World& world) {
     CYORBE_TRACE_SCOPE("CyOrbe.Hierarchy.Rebuild");
     levels_.clear();
+    parents_.clear();
     depths_.clear();
     cachedVersion_ = world.relations().hierarchyVersion();
 
@@ -64,8 +65,10 @@ void Hierarchy::rebuild(const World& world) {
         const uint32_t d = computeDepth(computeDepth, e);
         if (d >= levels_.size()) {
             levels_.resize(static_cast<size_t>(d) + 1u);
+            parents_.resize(static_cast<size_t>(d) + 1u);
         }
         levels_[d].push_back(e);
+        parents_[d].push_back(d == 0u ? EntityId::null() : world.parentOf(e));
     }
 
     // Entities are already added in ascending EntityId::index() order -> strictly canonical & deterministic!
@@ -86,56 +89,128 @@ void Hierarchy::propagateTransforms(World& world, IJobSystem* jobSystem) {
     CYORBE_TRACE_SCOPE("CyOrbe.Hierarchy.Propagate");
     sync(world);
     CYORBE_TRACE_VALUE(trace::HierarchyLevels, levels_.size());
-    if (levels_.empty()) {
-        return;
-    }
-
     // Pre-resolve direct raw component pointers for each entity in a level so parallel workers
     // perform zero structural mutations and zero hash lookups.
     const ComponentId localCid = world.registry().idOf<LocalTransform>();
     const ComponentId worldCid = world.registry().idOf<WorldTransform>();
 
-    // Level 0: roots (LocalTransform -> WorldTransform)
+    // Roots (LocalTransform -> WorldTransform).
+    //
+    // The roots are found in the chunks, not in levels_[0]. levels_ is rebuilt only when
+    // a ChildOf edge changes, so an entity created since then was in no level and never received
+    // its world transform (found by the engine's save test: a world loaded back, whose levels
+    // had just been rebuilt, moved entities that the running world left at the origin). Every
+    // entity that is a child is in depths_ with a depth of 1 or more, because becoming or
+    // ceasing to be a child changes the version; whatever is not is a root. Reading the columns
+    // chunk by chunk also removes two lookups per root.
     {
-        const auto& roots = levels_[0];
+        struct RootChunk {
+            Archetype* archetype;
+            uint32_t chunk;
+            uint32_t localColumn;
+            uint32_t worldColumn;
+        };
+        std::vector<RootChunk> chunks;
+        uint64_t rootRows = 0u;
+        for (const auto& archetype : world.archetypes()) {
+            const uint32_t localColumn = archetype->findDataColumn(localCid);
+            const uint32_t worldColumn = archetype->findDataColumn(worldCid);
+            if (localColumn == UINT32_MAX || worldColumn == UINT32_MAX) {
+                continue;
+            }
+            for (uint32_t c = 0u; c < archetype->chunkCount(); ++c) {
+                if (archetype->chunks()[c].count != 0u) {
+                    chunks.push_back(RootChunk{archetype.get(), c, localColumn, worldColumn});
+                    rootRows += archetype->chunks()[c].count;
+                }
+            }
+        }
+        const uint64_t tick = world.currentTick();
+        constexpr uint32_t kNoDepth = std::numeric_limits<uint32_t>::max() - 1u; // kVisiting and above
         auto processRoots = [&](uint32_t begin, uint32_t end, uint32_t /*workerIdx*/) {
             for (uint32_t i = begin; i < end; ++i) {
-                const EntityId e = roots[i];
-                const auto* local = static_cast<const LocalTransform*>(world.getRaw(e, localCid));
-                auto* wt = static_cast<WorldTransform*>(world.getMutRawNoOverride(e, worldCid));
-                if (local != nullptr && wt != nullptr) {
-                    *wt = WorldTransform{*local}; // a root's local transform is its world transform
+                const RootChunk& rc = chunks[i];
+                const Chunk& chunk = rc.archetype->chunks()[rc.chunk];
+                const EntityId* entities = chunk.entities();
+                const auto* local = static_cast<const LocalTransform*>(rc.archetype->columnPtr(rc.chunk, rc.localColumn));
+                auto* wt = static_cast<WorldTransform*>(rc.archetype->columnPtr(rc.chunk, rc.worldColumn));
+                for (uint32_t row = 0u; row < chunk.count; ++row) {
+                    const uint32_t idx = entities[row].index();
+                    if (idx < depths_.size() && depths_[idx] != 0u && depths_[idx] < kNoDepth) {
+                        continue; // a child: its level writes it
+                    }
+                    wt[row] = WorldTransform{local[row]}; // a root's local transform is its world transform
                 }
+                rc.archetype->markColumnModified(rc.chunk, rc.worldColumn, tick);
             }
         };
 
-        if (jobSystem != nullptr && jobSystem->workerCount() > 1u && roots.size() >= 64u) {
-            jobSystem->parallelFor(static_cast<uint32_t>(roots.size()), 64u, processRoots);
+        const uint32_t chunkCount = static_cast<uint32_t>(chunks.size());
+        if (jobSystem != nullptr && jobSystem->workerCount() > 1u && rootRows >= 4096u) {
+            // Batches of about a thousand rows, however full the chunks are.
+            const uint32_t grain = std::max<uint32_t>(1u, static_cast<uint32_t>(uint64_t{chunkCount} * 1024u / rootRows));
+            jobSystem->parallelFor(chunkCount, grain, processRoots);
         } else {
-            processRoots(0u, static_cast<uint32_t>(roots.size()), 0u);
+            processRoots(0u, chunkCount, 0u);
         }
     }
 
     // Levels 1..maxDepth: parents at depth-1 are completely finalized and read-only!
+    //
+    // A child and its parent are reached through their location (an array indexed by the
+    // entity) and a table of the two transform columns of each archetype, built once here. The
+    // parent comes from the list recorded at the last rebuild (any change of a ChildOf edge
+    // rebuilds). Before, each child cost a lookup in the relation store and three in
+    // per-archetype hash maps: it was the first cost of a step on large worlds.
+    if (levels_.size() <= 1u) {
+        return;
+    }
+    struct Columns {
+        uint32_t local{UINT32_MAX};
+        uint32_t world{UINT32_MAX};
+    };
+    std::vector<Columns> columns(world.archetypes().size());
+    for (const auto& archetype : world.archetypes()) {
+        if (archetype->id() < columns.size()) {
+            columns[archetype->id()] = Columns{archetype->findDataColumn(localCid), archetype->findDataColumn(worldCid)};
+        }
+    }
+    const uint64_t tick = world.currentTick();
+
     for (uint32_t depth = 1u; depth < levels_.size(); ++depth) {
         const auto& nodes = levels_[depth];
+        const auto& parents = parents_[depth];
         if (nodes.empty()) {
             continue;
         }
 
         auto processLevel = [&](uint32_t begin, uint32_t end, uint32_t /*workerIdx*/) {
             for (uint32_t i = begin; i < end; ++i) {
-                const EntityId e = nodes[i];
-                const auto* local = static_cast<const LocalTransform*>(world.getRaw(e, localCid));
-                auto* wt = static_cast<WorldTransform*>(world.getMutRawNoOverride(e, worldCid));
-                if (local == nullptr || wt == nullptr) {
+                const EntityLocation loc = world.entityLocation(nodes[i]);
+                if (!loc.isValid() || loc.archetype->id() >= columns.size()) {
                     continue;
                 }
+                const Columns cols = columns[loc.archetype->id()];
+                if (cols.local == UINT32_MAX || cols.world == UINT32_MAX) {
+                    continue;
+                }
+                const auto* local = static_cast<const LocalTransform*>(
+                    loc.archetype->componentPtr(loc.chunkIndex, cols.local, loc.rowIndex));
+                auto* wt = static_cast<WorldTransform*>(
+                    loc.archetype->componentPtr(loc.chunkIndex, cols.world, loc.rowIndex));
+                if (loc.archetype->columnModifiedTick(loc.chunkIndex, cols.world) != tick) {
+                    loc.archetype->markColumnModified(loc.chunkIndex, cols.world, tick);
+                }
 
-                const EntityId parent = world.parentOf(e);
-                const auto* parentWt = parent.isValid()
-                                           ? static_cast<const WorldTransform*>(world.getRaw(parent, worldCid))
-                                           : nullptr;
+                const WorldTransform* parentWt = nullptr;
+                const EntityLocation parentLoc = world.entityLocation(parents[i]);
+                if (parentLoc.isValid() && parentLoc.archetype->id() < columns.size()) {
+                    const uint32_t parentColumn = columns[parentLoc.archetype->id()].world;
+                    if (parentColumn != UINT32_MAX) {
+                        parentWt = static_cast<const WorldTransform*>(
+                            parentLoc.archetype->componentPtr(parentLoc.chunkIndex, parentColumn, parentLoc.rowIndex));
+                    }
+                }
                 if (parentWt != nullptr) {
                     *wt = WorldTransform{*parentWt * *local}; // cyskalyr::DTransform: applies local first
                 } else {
@@ -144,8 +219,8 @@ void Hierarchy::propagateTransforms(World& world, IJobSystem* jobSystem) {
             }
         };
 
-        if (jobSystem != nullptr && jobSystem->workerCount() > 1u && nodes.size() >= 64u) {
-            jobSystem->parallelFor(static_cast<uint32_t>(nodes.size()), 64u, processLevel);
+        if (jobSystem != nullptr && jobSystem->workerCount() > 1u && nodes.size() >= 1024u) {
+            jobSystem->parallelFor(static_cast<uint32_t>(nodes.size()), 256u, processLevel);
         } else {
             processLevel(0u, static_cast<uint32_t>(nodes.size()), 0u);
         }

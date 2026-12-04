@@ -142,10 +142,19 @@ private:
         size_t used{0};
     };
 
+    // The descriptions are kept by the buffer, not in a function-local static. A static
+    // TypeInfo owns its name (a std::string) until the process ends, which a host that counts its
+    // memory at exit sees as still held. A buffer sees a handful of types: a short scan.
     template <typename T>
     const TypeInfo* ensureCachedType() {
-        static const TypeInfo kInfo = TypeInfo::make<T>();
-        return &kInfo;
+        constexpr ComponentId id = componentIdOf<T>();
+        for (const std::unique_ptr<TypeInfo>& info : cachedTypes_) {
+            if (info->id == id) {
+                return info.get();
+            }
+        }
+        cachedTypes_.push_back(std::make_unique<TypeInfo>(TypeInfo::make<T>()));
+        return cachedTypes_.back().get();
     }
 
     void* allocatePayload(size_t size, size_t alignment);
@@ -157,6 +166,7 @@ private:
     std::vector<Command> commands_;
     std::vector<ArenaBlock> blocks_;
     size_t activeBlock_{0};
+    std::vector<std::unique_ptr<TypeInfo>> cachedTypes_; // stable addresses: commands point to them
 };
 
 /// Per-worker collection of ThreadCommandBuffers that merges and replays all recorded structural

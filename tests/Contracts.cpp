@@ -71,8 +71,8 @@ namespace {
 
 void testVersionAndStatus() {
     const auto v = cyorbe::version();
-    CHECK(v.major == 0 && v.minor == 2 && v.patch == 2);
-    CHECK(cyorbe::versionString() == "0.2.2");
+    CHECK(v.major == 0 && v.minor == 3 && v.patch == 0);
+    CHECK(cyorbe::versionString() == "0.3.0");
 
     const auto ok = cyorbe::Status::success();
     CHECK(ok.ok());

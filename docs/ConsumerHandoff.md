@@ -2,25 +2,25 @@
 
 ## 1. Status
 
-- **Version**: `0.2.2` — built on CySkalyr 0.6 and CySokl 0.2 (see [VERSION.md](../VERSION.md) for what changed since 0.1.0)
+- **Version**: `0.3.0` — built on CySkalyr 0.11 and CySokl 0.3 (see [VERSION.md](../VERSION.md) for what changed since 0.1.0)
 - **Exported Targets**:
   - `CyOrbe::Core` — C++20 static library (`cyorbe_core.lib`); links `CySkalyr::CySkalyr` publicly (which brings `CySokl::CySokl`, C++20 and `-ffp-contract=off` for GCC / Clang)
   - `CyOrbe::CAbi` — pure C99/C11 ABI static library (`cyorbe_cabi.lib`)
-  - `CyOrbe::CyKive` — requires CyKive 0.3+ built with its CySkalyr adapter (`CyKive::CySkalyr`, see [VERSION.md](../VERSION.md)); persistence, migrations, Prefab `DeltaCodec` overrides, async LWC `SectorStreamer`, bit-packed `NetworkReplicator` & `RollbackBuffer` (`cyorbe_cykive.lib`, links `CyKive::CyKive`)
+  - `CyOrbe::CyKive` — requires CyKive 0.4+ built with its CySkalyr adapter (`CyKive::CySkalyr`, see [VERSION.md](../VERSION.md)); persistence, migrations, Prefab `DeltaCodec` overrides, async LWC `SectorStreamer`, bit-packed `NetworkReplicator` & `RollbackBuffer` (`cyorbe_cykive.lib`, links `CyKive::CyKive`)
   - `CyOrbe::CyOrbe` — umbrella target linking `Core` + `CAbi` (+ `CyKive` when enabled)
 
 ## 2. Consuming via CMake (`find_package`)
 
-Install CySokl 0.2 and CySkalyr 0.6 first (their `scripts/build.py --install-prefix build/install`), then CyOrbe (Release, with `CyKive` enabled); the script finds the sibling `../CySkalyr` and `../CySokl` packages:
+Build and install CyOrbe (Release, with `CyKive`); the script builds CySokl 0.3, CySkalyr 0.11 and CyKive 0.4 from the latest commit of the sibling checkouts into `build/deps/windows-release/prefix` (`linux-release` on Linux), which your consumer also puts on `CMAKE_PREFIX_PATH` (or use their own installed packages, of the same versions):
 
 ```bash
-python scripts/build.py --preset release --cykive-prefix ../CyKive/build/install --install --install-prefix build/install
+python scripts/build.py --preset release --install --install-prefix build/install   # builds ../CySokl, ../CySkalyr, ../CyKive from their latest commit
 ```
 
 In your consumer `CMakeLists.txt`:
 
 ```cmake
-find_package(CyOrbe 0.2 CONFIG REQUIRED)   # finds CySkalyr 0.6 and CySokl 0.2 itself
+find_package(CyOrbe 0.3 CONFIG REQUIRED)   # finds CySkalyr 0.11 and CySokl 0.3 itself
 
 # C++20 engine pillars (Cyveyl, Cyphys, CyDSP, CyGameSDK)
 target_link_libraries(MyEngineModule PRIVATE CyOrbe::Core)

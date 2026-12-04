@@ -21,19 +21,23 @@ RelationStore::RelationStore() {
         "cyorbe.InSector",
         OnDeleteTarget::Remove,
         true,  // exclusive: single LWC sector
-        true   // fragmenting: chunks partitioned directly by sector!
+        true,  // fragmenting: chunks partitioned directly by sector!
+        true   // what is in a sector is kept in no particular order
     });
     registerRelation(kRelationInLocalGrid, RelationPolicy{
         "cyorbe.InLocalGrid",
         OnDeleteTarget::Remove,
         true,  // exclusive: single local physics grid
-        true   // fragmenting: chunks partitioned directly by local grid!
+        true,  // fragmenting: chunks partitioned directly by local grid!
+        true   // what is in a grid is kept in no particular order
     });
 }
 
 void RelationStore::clear() {
+    looseEdges_ = 0;
     forward_.clear();
     reverse_.clear();
+    reverseSlot_.clear();
     outgoingRelations_.clear();
     incomingRelations_.clear();
     ++hierarchyVersion_;
@@ -70,20 +74,13 @@ bool RelationStore::add(EntityId source, RelationId rel, EntityId target, Entity
     // If exclusive and already has a target, detach previous target from reverse index
     if (pol.exclusive && !targetsVec.empty()) {
         outReplacedTarget = targetsVec.front();
-        const Key oldRevKey{outReplacedTarget.index(), rel};
-        if (auto revIt = reverse_.find(oldRevKey); revIt != reverse_.end()) {
-            auto& srcs = revIt->second;
-            srcs.erase(std::remove_if(srcs.begin(), srcs.end(),
-                                      [source](EntityId e) { return e.index() == source.index(); }),
-                       srcs.end());
-            if (srcs.empty()) {
-                reverse_.erase(revIt);
-            }
-        }
+        removeFromReverse(source, rel, outReplacedTarget, pol);
         targetsVec.clear();
+        noteEdges(rel, -1);
     }
 
     targetsVec.push_back(target);
+    noteEdges(rel, 1);
 
     // Track relation id in outgoingRelations_
     auto& outRels = outgoingRelations_[source.index()];
@@ -95,6 +92,9 @@ bool RelationStore::add(EntityId source, RelationId rel, EntityId target, Entity
     const Key revKey{target.index(), rel};
     auto& revVec = reverse_[revKey];
     revVec.push_back(source);
+    if (pol.unorderedSources && pol.exclusive) {
+        reverseSlot_[fwdKey] = static_cast<uint32_t>(revVec.size() - 1u);
+    }
 
     auto& inRels = incomingRelations_[target.index()];
     if (std::find(inRels.begin(), inRels.end(), rel) == inRels.end()) {
@@ -122,25 +122,55 @@ bool RelationStore::remove(EntityId source, RelationId rel, EntityId target) {
     if (targetsVec.size() == oldSize) {
         return false;
     }
+    noteEdges(rel, -static_cast<int64_t>(oldSize - targetsVec.size()));
     if (targetsVec.empty()) {
         forward_.erase(fwdIt);
     }
 
-    const Key revKey{target.index(), rel};
-    if (auto revIt = reverse_.find(revKey); revIt != reverse_.end()) {
-        auto& srcs = revIt->second;
-        srcs.erase(std::remove_if(srcs.begin(), srcs.end(),
-                                  [source](EntityId e) { return e.index() == source.index(); }),
-                   srcs.end());
-        if (srcs.empty()) {
-            reverse_.erase(revIt);
-        }
-    }
+    removeFromReverse(source, rel, target, policy(rel));
 
     if (rel == kRelationChildOf) {
         ++hierarchyVersion_;
     }
     return true;
+}
+
+// Takes `source` out of the list of those that point to `target`. For a relation whose
+// sources are kept in no particular order (InSector, InLocalGrid) the place of the source in the
+// list is known and the last one takes it: leaving a target no longer costs a walk through
+// everything that is in it. Before, an entity that changed sector paid for the whole population
+// of the sector it left.
+void RelationStore::removeFromReverse(EntityId source, RelationId rel, EntityId target, const RelationPolicy& pol) {
+    const Key revKey{target.index(), rel};
+    auto revIt = reverse_.find(revKey);
+    if (revIt == reverse_.end()) {
+        return;
+    }
+    auto& srcs = revIt->second;
+    bool removed = false;
+    if (pol.unorderedSources && pol.exclusive) {
+        if (auto slotIt = reverseSlot_.find(Key{source.index(), rel}); slotIt != reverseSlot_.end()) {
+            const uint32_t slot = slotIt->second;
+            reverseSlot_.erase(slotIt);
+            if (slot < srcs.size() && srcs[slot].index() == source.index()) {
+                const EntityId last = srcs.back();
+                srcs.pop_back();
+                if (slot < srcs.size()) {
+                    srcs[slot] = last;
+                    reverseSlot_[Key{last.index(), rel}] = slot;
+                }
+                removed = true;
+            }
+        }
+    }
+    if (!removed) {
+        srcs.erase(std::remove_if(srcs.begin(), srcs.end(),
+                                  [source](EntityId e) { return e.index() == source.index(); }),
+                   srcs.end());
+    }
+    if (srcs.empty()) {
+        reverse_.erase(revIt);
+    }
 }
 
 bool RelationStore::has(EntityId source, RelationId rel, EntityId target) const noexcept {
@@ -228,18 +258,11 @@ void RelationStore::clearOutgoing(EntityId source) {
         }
         const Key fwdKey{source.index(), rel};
         if (auto fit = forward_.find(fwdKey); fit != forward_.end()) {
+            const RelationPolicy& pol = policy(rel);
             for (EntityId tgt : fit->second) {
-                const Key revKey{tgt.index(), rel};
-                if (auto rit = reverse_.find(revKey); rit != reverse_.end()) {
-                    auto& srcs = rit->second;
-                    srcs.erase(std::remove_if(srcs.begin(), srcs.end(),
-                                              [source](EntityId e) { return e.index() == source.index(); }),
-                               srcs.end());
-                    if (srcs.empty()) {
-                        reverse_.erase(rit);
-                    }
-                }
+                removeFromReverse(source, rel, tgt, pol);
             }
+            noteEdges(rel, -static_cast<int64_t>(fit->second.size()));
             forward_.erase(fit);
         }
     }
@@ -260,7 +283,14 @@ void RelationStore::clearIncoming(EntityId target) {
             touchedHierarchy = true;
         }
         const Key revKey{target.index(), rel};
-        reverse_.erase(revKey);
+        if (auto rit = reverse_.find(revKey); rit != reverse_.end()) {
+            if (const RelationPolicy& pol = policy(rel); pol.unorderedSources && pol.exclusive) {
+                for (EntityId source : rit->second) {
+                    reverseSlot_.erase(Key{source.index(), rel});
+                }
+            }
+            reverse_.erase(rit);
+        }
     }
     incomingRelations_.erase(it);
     if (touchedHierarchy) {

@@ -82,8 +82,9 @@ public:
         } else {
             void* slot = prepareAddSlot(entity, info);
             if (slot == nullptr) {
-                static CleanT dummy{};
-                return dummy;
+                // A dead or invalid entity: the value goes to a slot of this world, discarded with it
+                // (never a function-local static, which would hold its allocations until exit).
+                return discardSlot<CleanT>();
             }
             const bool isNew = !wasAlreadyPresent_;
             CleanT* ptr = nullptr;
@@ -281,6 +282,8 @@ public:
 
     [[nodiscard]] uint64_t currentTick() const noexcept { return currentTick_; }
     uint64_t advanceTick() noexcept { return ++currentTick_; }
+    /// For a world read back from a save, which goes on from the tick it was saved at.
+    void setCurrentTick(uint64_t tick) noexcept { currentTick_ = tick == 0u ? 1u : tick; }
 
     // -------------------------------------------------------------------------
     // Determinism verification
@@ -330,6 +333,22 @@ private:
 
     uint64_t currentTick_{1};
     bool wasAlreadyPresent_{false};
+
+    /// add<T>() on an entity that is not alive returns a reference to this slot of the world, one
+    /// per C++ type (two types may share a component name, as the versions of a migrated component).
+    template <typename T>
+    static constexpr char kDiscardKey = 0;
+    template <typename T>
+    T& discardSlot() {
+        const void* key = &kDiscardKey<T>;
+        auto it = discardSlots_.find(key);
+        if (it == discardSlots_.end()) {
+            it = discardSlots_.emplace(key, DiscardSlot(new T{}, [](void* value) { delete static_cast<T*>(value); })).first;
+        }
+        return *static_cast<T*>(it->second.get());
+    }
+    using DiscardSlot = std::unique_ptr<void, void (*)(void*)>;
+    std::unordered_map<const void*, DiscardSlot> discardSlots_;
 };
 
 // =============================================================================
@@ -436,6 +455,7 @@ void QueryBuilder<Terms...>::parallelEachChunk(IJobSystem& jobSystem, Fn&& fn) {
         uint32_t chunkIdx;
     };
     std::vector<ChunkTask> tasks;
+    uint64_t rows = 0u;
     for (Archetype* arch : matched) {
         const uint32_t nChunks = arch->chunkCount();
         for (uint32_t c = 0u; c < nChunks; ++c) {
@@ -446,6 +466,7 @@ void QueryBuilder<Terms...>::parallelEachChunk(IJobSystem& jobSystem, Fn&& fn) {
                 continue;
             }
             tasks.push_back(ChunkTask{arch, c});
+            rows += arch->chunks()[c].count;
         }
     }
 
@@ -453,7 +474,20 @@ void QueryBuilder<Terms...>::parallelEachChunk(IJobSystem& jobSystem, Fn&& fn) {
         return;
     }
 
-    jobSystem.parallelFor(static_cast<uint32_t>(tasks.size()), 1u,
+    // A batch was one chunk. A relation that splits archetypes (InSector) leaves many
+    // chunks with a few rows each, and handing them out one by one cost more than the work. A
+    // batch is now about a thousand rows; a query of a few thousand rows runs where it is called.
+    // The batches depend on the chunks only, never on the number of threads.
+    const uint32_t taskCount = static_cast<uint32_t>(tasks.size());
+    if (rows < 4096u) {
+        for (uint32_t i = 0u; i < taskCount; ++i) {
+            detail::invokeChunkCallback(AccessList{}, fn, *tasks[i].arch, reg, tasks[i].chunkIdx, tick);
+        }
+        return;
+    }
+    const uint32_t grain = static_cast<uint32_t>(uint64_t{taskCount} * 1024u / rows);
+
+    jobSystem.parallelFor(taskCount, grain == 0u ? 1u : grain,
                           [&](uint32_t begin, uint32_t end, uint32_t /*workerIdx*/) {
                               for (uint32_t i = begin; i < end; ++i) {
                                   detail::invokeChunkCallback(AccessList{}, fn, *tasks[i].arch,

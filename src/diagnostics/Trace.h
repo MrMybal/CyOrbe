@@ -1,7 +1,13 @@
 #pragma once
 
+// The trace is on or off for the whole build. CyngineBuild defines CYINSIGHTLIB_ENABLED
+// for every module, and this library follows it.
 #ifndef CYORBE_TRACE_ENABLED
+#if defined(CYINSIGHTLIB_ENABLED)
+#define CYORBE_TRACE_ENABLED CYINSIGHTLIB_ENABLED
+#else
 #define CYORBE_TRACE_ENABLED 0
+#endif
 #endif
 
 #if CYORBE_TRACE_ENABLED

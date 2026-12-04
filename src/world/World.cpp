@@ -460,10 +460,27 @@ bool World::addRelation(EntityId source, RelationId rel, EntityId target) {
 
     const auto& pol = relations_.policy(rel);
     if (pol.fragmentByTarget) {
+        const ComponentId newPair = makePairComponentId(rel, target);
         if (replacedTarget.isValid()) {
-            removeRaw(source, makePairComponentId(rel, replacedTarget));
+            const ComponentId oldPair = makePairComponentId(rel, replacedTarget);
+            // An entity that changes target (an entity that changes sector) moved twice,
+            // out of the archetype of the old pair and into the one of the new. It moves once:
+            // the archetype in between is only looked up. Pairs have no observer and no prefab
+            // bookkeeping, so nothing else happened in the two steps.
+            const EntityLocation loc = entityIndex_.get(source);
+            if (loc.isValid() && loc.archetype->hasComponent(oldPair) && !loc.archetype->hasComponent(newPair)) {
+                if (registry_.find(newPair) == nullptr) {
+                    registry_.registerPairTag(newPair);
+                }
+                Archetype* dstArch = transitionAdd(transitionRemove(loc.archetype, oldPair), newPair);
+                uint32_t dstChunk = 0u;
+                uint32_t dstRow = 0u;
+                moveEntityBetweenArchetypes(source, loc, dstArch, dstChunk, dstRow);
+                return true;
+            }
+            removeRaw(source, oldPair);
         }
-        addTagRaw(source, makePairComponentId(rel, target));
+        addTagRaw(source, newPair);
     }
     return true;
 }

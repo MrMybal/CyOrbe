@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -479,6 +480,165 @@ void testNetworkDeltaSnapshotsAndRollback() {
     CHECK(simWorld.stateHash64() == hashAtTick20);
 }
 
+// A small simulation: every entity with a LocalTransform moves, the hierarchy is propagated, the
+// tick advances. A lone root is born after the last ChildOf change (fix 1).
+void buildReloadScene(cyorbe::World& world) {
+    auto parent = world.createEntity();
+    world.add<cyorbe::PersistentId>(parent, 7001ULL);
+    world.add<cyorbe::LocalTransform>(parent, cyskalyr::DTransform::fromTranslation(cyskalyr::DVec3{100.0, 0.0, 0.0}));
+    world.add<cyorbe::WorldTransform>(parent);
+    auto child = world.createEntity();
+    world.add<cyorbe::PersistentId>(child, 7002ULL);
+    world.add<cyorbe::LocalTransform>(child, cyskalyr::DTransform::fromTranslation(cyskalyr::DVec3{0.0, 3.0, 0.0}));
+    world.add<cyorbe::WorldTransform>(child);
+    world.addRelation<cyorbe::ChildOf>(child, parent);
+    world.propagateTransforms();
+    world.advanceTick();
+
+    auto lone = world.createEntity();
+    world.add<cyorbe::PersistentId>(lone, 7003ULL);
+    world.add<cyorbe::LocalTransform>(lone, cyskalyr::DTransform::fromTranslation(cyskalyr::DVec3{-40.0, 12.0, 6.0}));
+    world.add<cyorbe::WorldTransform>(lone);
+    world.add<ShipStats>(lone, ShipStats{"Late root", 1, 2, 3.0f, {4}});
+    world.advanceTick();
+}
+
+void stepReloadScene(cyorbe::World& world) {
+    world.query<cyorbe::Write<cyorbe::LocalTransform>>().each([](cyorbe::LocalTransform& lt) {
+        lt.translation.x += 1.5;
+        lt.translation.z -= 0.25;
+    });
+    world.propagateTransforms();
+    world.advanceTick();
+}
+
+// Save, load, save: the same bytes (the tick of the document is read back, fix 2). And a world
+// saved, loaded and advanced by N steps gives the same state as the original advanced by N steps.
+void testSaveLoadSaveAndReloadedSimulation() {
+    cyorbe::PersistenceRegistry reg;
+    registerCommonTypes(reg);
+    cyorbe::WorldSerializer serializer(reg);
+
+    cyorbe::World original;
+    buildReloadScene(original);
+    CHECK(original.currentTick() > 1u);
+
+    const auto bin = serializer.saveBinary(original);
+    const auto json = serializer.saveJson(original);
+    CHECK(bin.ok() && json.ok());
+
+    cyorbe::World fromBin;
+    CHECK(serializer.loadBinary(bin.value(), fromBin).ok());
+    CHECK(fromBin.currentTick() == original.currentTick());
+    const auto binAgain = serializer.saveBinary(fromBin);
+    CHECK(binAgain.ok() && binAgain.value() == bin.value());
+
+    cyorbe::World fromJson;
+    CHECK(serializer.loadJson(json.value(), fromJson).ok());
+    CHECK(fromJson.currentTick() == original.currentTick());
+    const auto jsonAgain = serializer.saveJson(fromJson);
+    CHECK(jsonAgain.ok() && jsonAgain.value() == json.value());
+
+    constexpr int kSteps = 5;
+    for (int i = 0; i < kSteps; ++i) {
+        stepReloadScene(original);
+        stepReloadScene(fromBin);
+        stepReloadScene(fromJson);
+    }
+    const auto finalOriginal = serializer.saveBinary(original);
+    const auto finalBin = serializer.saveBinary(fromBin);
+    const auto finalJson = serializer.saveBinary(fromJson);
+    CHECK(finalOriginal.ok() && finalBin.ok() && finalJson.ok());
+    CHECK(finalBin.value() == finalOriginal.value());
+    CHECK(finalJson.value() == finalOriginal.value());
+    CHECK(fromBin.stateHash64() == original.stateHash64());
+    CHECK(fromJson.stateHash64() == original.stateHash64());
+
+    // The late root's world transform is its local transform, in the three worlds.
+    for (cyorbe::World* w : {&original, &fromBin, &fromJson}) {
+        bool found = false;
+        w->query<cyorbe::Read<cyorbe::PersistentId>, cyorbe::Read<cyorbe::LocalTransform>, cyorbe::Read<cyorbe::WorldTransform>>()
+            .each([&](const cyorbe::PersistentId& id, const cyorbe::LocalTransform& lt, const cyorbe::WorldTransform& wt) {
+                if (id.uuid == 7003ULL) {
+                    found = true;
+                    CHECK(wt.translation == lt.translation);
+                    CHECK(wt.translation == (cyskalyr::DVec3{-40.0 + 1.5 * kSteps, 12.0, 6.0 - 0.25 * kSteps}));
+                }
+            });
+        CHECK(found);
+    }
+}
+
+// A sector load runs where the host says (setBackgroundRunner); SectorManager::rebuild finds the
+// sectors of a world loaded from a save.
+void testSectorLoadRunnerAndManagerRebuild() {
+    cyorbe::PersistenceRegistry reg;
+    registerCommonTypes(reg);
+
+    const auto tempDir = std::filesystem::temp_directory_path() / "cyorbe_sector_runner_test_dir";
+    std::error_code ec;
+    std::filesystem::remove_all(tempDir, ec);
+
+    cyorbe::DiskSectorStorage diskStorage(tempDir);
+    cyorbe::SectorStreamer streamer(reg, diskStorage);
+    cyorbe::World world;
+    cyorbe::SectorManager sectors(1000.0);
+    const cyskalyr::SectorCoord secA{1, 0, 0};
+    const cyskalyr::SectorCoord secB{-2, 3, 0};
+
+    auto ship = world.createEntity();
+    world.add<cyorbe::PersistentId>(ship, 61001ULL);
+    world.add<cyorbe::WorldTransform>(ship, cyskalyr::DTransform::fromTranslation(cyskalyr::DVec3{1500.0, 0.0, 0.0}));
+    world.add<ShipStats>(ship, ShipStats{"Runner", 1, 1, 1.0f, {}});
+    CHECK(sectors.assignEntity(world, ship, secA));
+    CHECK(streamer.unloadSector(world, sectors, secA, true).ok());
+
+    // The host's runner keeps the task; nothing runs until the host runs it.
+    std::vector<std::function<void()>> queued;
+    streamer.setBackgroundRunner([&](std::function<void()> task) { queued.push_back(std::move(task)); });
+    streamer.requestLoadSector(secA);
+    streamer.requestLoadSector(secA); // already in flight: not handed out twice
+    CHECK(queued.size() == 1u);
+    CHECK(streamer.isLoadPending(secA));
+    CHECK(!streamer.isSectorReady(secA));
+    for (auto& task : queued) {
+        task();
+    }
+    queued.clear();
+    CHECK(streamer.isSectorReady(secA));
+    auto merged = streamer.mergeReadySectors(world, sectors);
+    CHECK(merged.ok() && merged.value() == 1u);
+    CHECK(world.query<cyorbe::Read<ShipStats>>().count() == 1u);
+    CHECK(sectors.sectorCount() == 1u && sectors.entitiesInSector(world, secA).size() == 1u);
+
+    // A second sector, and a world saved and loaded: the manager learns its sectors again.
+    auto other = world.createEntity();
+    world.add<cyorbe::PersistentId>(other, 61002ULL);
+    world.add<cyorbe::WorldTransform>(other, cyskalyr::DTransform::fromTranslation(cyskalyr::DVec3{-1500.0, 3500.0, 0.0}));
+    CHECK(sectors.assignEntity(world, other, secB));
+    CHECK(sectors.sectorCount() == 2u);
+
+    cyorbe::WorldSerializer serializer(reg);
+    const auto bytes = serializer.saveBinary(world);
+    CHECK(bytes.ok());
+    cyorbe::World loaded;
+    CHECK(serializer.loadBinary(bytes.value(), loaded).ok());
+    cyorbe::SectorManager loadedSectors(1000.0);
+    loadedSectors.rebuild(loaded);
+    CHECK(loadedSectors.sectorCount() == 2u);
+    CHECK(loadedSectors.entitiesInSector(loaded, secA).size() == 1u);
+    CHECK(loadedSectors.entitiesInSector(loaded, secB).size() == 1u);
+    // The sector entities carry no PersistentId and receive automatic ids. The ship saved first is
+    // 61001 and the entity saved third is 61002: an automatic id may never take 61002, or the
+    // ship's InSector would be read back as pointing at that entity.
+    loaded.query<cyorbe::Read<ShipStats>>().each([&](cyorbe::EntityId e, const ShipStats&) {
+        const cyorbe::EntityId sector = loaded.sectorOf(e);
+        CHECK(sector.isValid() && loaded.has<cyorbe::SectorInfo>(sector));
+    });
+
+    std::filesystem::remove_all(tempDir, ec);
+}
+
 } // namespace
 
 int main() {
@@ -487,6 +647,8 @@ int main() {
     testPrefabAssetAndDeltaCodecOverrides();
     testSectorStreamingAndCrossSectorRefs();
     testNetworkDeltaSnapshotsAndRollback();
+    testSaveLoadSaveAndReloadedSimulation();
+    testSectorLoadRunnerAndManagerRebuild();
 
     if (gFailures != 0) {
         std::fprintf(stderr, "CyOrbe.CyKivePersistenceRegression FAILED with %d error(s).\n", gFailures);

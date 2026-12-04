@@ -24,23 +24,14 @@ def main() -> int:
     parser.add_argument("--skip-benchmarks", action="store_true", help="Skip CyOrbeMeasurements run")
     parser.add_argument("--install-release", action="store_true",
                         help="Install the release package to build/install (staged, checked, stale files removed)")
-    parser.add_argument("--cykive-prefix", type=str, default=None, help="Path to CyKive install prefix")
+    parser.add_argument("--cykive-prefix", type=str, default=None, help="CyKive install prefix to use instead of the one built from ../CyKive")
     args = parser.parse_args()
 
     for preset in args.presets:
         print(f"\n=== Validating preset: {preset} ===")
-        with_cykive = bool(args.cykive_prefix) and preset != "debug"
-        # CySkalyr + CySokl packages matching the preset (built into build/deps/ for debug and asan).
-        paths = deps.prefix_path(preset, args.cykive_prefix if with_cykive else None)
-        cfg_cmd = ["cmake", "--preset", preset, deps.prefix_path_arg(paths)]
-        # Always pass the setting, so that a value cached by an earlier run never leaks in. Without a
-        # CyKive 0.3+ that has its CySkalyr adapter, AUTO builds Core and CAbi only, with a warning.
-        if with_cykive:
-            cfg_cmd.append("-DCYORBE_ENABLE_CYKIVE=ON")
-        elif preset == "debug":
-            cfg_cmd.append("-DCYORBE_ENABLE_CYKIVE=OFF")
-        else:
-            cfg_cmd.append("-DCYORBE_ENABLE_CYKIVE=AUTO")
+        # CySokl + CySkalyr + CyKive built from the latest commit of each checkout (build/deps/).
+        paths = deps.prefix_path(preset, args.cykive_prefix)
+        cfg_cmd = ["cmake", "--preset", preset, deps.prefix_path_arg(paths), "-DCYORBE_ENABLE_CYKIVE=ON"]
         run_cmd(cfg_cmd)
         run_cmd(["cmake", "--build", "--preset", preset])
         run_cmd(["ctest", "--preset", preset, "--output-on-failure"])
@@ -56,7 +47,9 @@ def main() -> int:
             print("\n=== Running Core Measurements (Release) ===")
             run_cmd([str(bench_exe)])
 
-    print("\n[CyOrbe] Validation PASSED.")
+    commits = deps.dependency_commits()
+    print("\n[CyOrbe] Validated against " + ", ".join(f"{name} {commit[:12]}" for name, commit in commits.items()))
+    print("[CyOrbe] Validation PASSED.")
     return 0
 
 

@@ -27,9 +27,10 @@
 #error "CYORBE_FORMAT_DATA_DIR must name the directory of the reference bytes"
 #endif
 
-// The delta encoding of CyKive 0.1 gave other bytes for the patch and the replication packets.
-static_assert(cykive::kVersionMajor == 0 && cykive::kVersionMinor >= 3,
-              "CyOrbe's formats require CyKive 0.3 or later (tests/data/format-v2/README.md)");
+// CyOrbe is validated against CyKive 0.4 (find_package(CyKive 0.4)). The delta encoding of CyKive
+// 0.1 gave other bytes for the patch and the replication packets.
+static_assert(cykive::kVersionMajor == 0 && cykive::kVersionMinor >= 4,
+              "CyOrbe requires CyKive 0.4 or later (tests/data/format-v2/README.md)");
 
 namespace {
 
@@ -114,7 +115,7 @@ std::vector<uint8_t> readFile(const std::string& path, bool& found) {
 
 int main(int argc, char** argv) {
     int failures = 0;
-    std::printf("  CyKive %u.%u.%u, CySkalyr %u.%u.%u (references: CyKive 0.3.0, CySkalyr 0.7.0)\n",
+    std::printf("  CyKive %u.%u.%u, CySkalyr %u.%u.%u (references recorded with CyKive 0.3.0, CySkalyr 0.7.0)\n",
                 cykive::kVersionMajor, cykive::kVersionMinor, cykive::kVersionPatch,
                 static_cast<unsigned>(cyskalyr::kCySkalyrVersion.major), static_cast<unsigned>(cyskalyr::kCySkalyrVersion.minor),
                 static_cast<unsigned>(cyskalyr::kCySkalyrVersion.patch));

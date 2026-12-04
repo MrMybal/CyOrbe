@@ -11,3 +11,4 @@ This folder retains implementation-oriented notes and the original architecture 
 - [Streaming and replication](StreamingAndReplication.md)
 - [C ABI](CAbiGuide.md)
 - [Consumer integration](ConsumerHandoff.md)
+- [Build manifest](BuildManifest.md): what a build system other than CMake (Cyngine) must know

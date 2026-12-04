@@ -4,6 +4,38 @@
 
 La version est définie dans `include/cyorbe/core/Version.h`, `src/core/Version.cpp` et `CMakeLists.txt`. Tant que la version majeure vaut 0, chaque version mineure peut changer l'API, l'ABI et les formats de données.
 
+## 0.3.0 — validée contre les derniers CySokl, CySkalyr et CyKive ; trois défauts trouvés par Cyngine
+
+Construite et validée contre le dernier commit de chaque dépendance : **CySokl 0.3.0** (`db9846e`), **CySkalyr 0.11.0** (`b4f0ab1`) et **CyKive 0.4.0** (`027eb99`). Les exigences les suivent : `find_package(CySkalyr 0.11)` (qui amène CySokl 0.3) et, pour `CyOrbe::CyKive`, `find_package(CyKive 0.4)` avec son adaptateur CySkalyr. Les octets des six formats de `tests/data/format-v2` et les empreintes de déterminisme ne changent pas.
+
+### Corrections
+
+- **Les racines nées après le dernier changement d'une arête `ChildOf` reçoivent leur transformation monde** (`src/query/Hierarchy.cpp`). Les niveaux de la hiérarchie ne sont refaits que lorsqu'une arête `ChildOf` change, et les racines étaient prises au niveau 0 : une racine créée depuis gardait sa `WorldTransform` à l'origine, alors qu'un monde rechargé (niveaux refaits) la plaçait. Les racines sont maintenant trouvées morceau par morceau, à partir des archétypes qui ont les deux transformations. **Un résultat change** : la `WorldTransform` d'une telle racine vaut désormais sa `LocalTransform`, comme pour toute racine.
+- **Le pas d'un document de monde est relu** (`WorldSerializer::loadBinary` / `loadJson`, avec `clearWorldBeforeLoad`) : sauver un monde qui vient d'être rechargé redonne les mêmes octets. Nouveau `World::setCurrentTick(tick)`.
+- **Aucune allocation n'est gardée jusqu'à la fin du processus.** `ThreadCommandBuffer` gardait la description de chaque type de composant différé (un `TypeInfo` et son nom) dans une variable statique de fonction ; chaque tampon les tient maintenant. `World::add<T>()` sur une entité morte renvoyait un `T` statique de fonction ; la valeur va désormais dans un emplacement du monde, détruit avec lui. Un hôte qui compte sa mémoire en quittant (Cyngine) trouvait 160 octets en 5 blocs.
+- **Un identifiant persistant automatique ne prend plus la valeur d'un `PersistentId`.** Une sauvegarde liait les entités dans l'ordre des index : une entité sans `PersistentId` vue avant une entité dont le `PersistentId` était la prochaine valeur libre recevait aussi cette valeur, et une relation vers l'une était relue comme une relation vers l'autre (un `InSector` pointait vers un vaisseau au lieu de son secteur). Les entités qui portent un `PersistentId` sont maintenant liées d'abord. Un document dont les identifiants automatiques ne rencontraient aucun identifiant explicite ne change pas.
+
+### Vitesse (sans changement de résultat)
+
+- `RelationPolicy::unorderedSources` : une source quitte sa cible en temps constant (échange avec la dernière) au lieu d'un parcours de toutes les sources ; activé pour `InSector` et `InLocalGrid`, dont les `sources()` ne sont plus dans un ordre particulier.
+- `World::addRelation` : changer la cible d'une relation exclusive qui découpe les archétypes déplace l'entité une fois au lieu de deux.
+- `parallelEachChunk` : lots d'environ 1 000 lignes au lieu d'un morceau ; sous 4 096 lignes, tout tourne sur le fil appelant. Les lots ne dépendent que des morceaux, jamais du nombre de fils.
+- `Hierarchy::propagateTransforms` : à partir du niveau 1, un nœud et son parent sont atteints par leur emplacement et une table de colonnes par archétype au lieu de quatre recherches par enfant ; parallèle à partir de 1 024 nœuds.
+
+### Ajouts
+
+- `RelationStore::forEachOutgoing(fn)` et `RelationStore::looseEdgeCount()` (arêtes qui ne sont ni `ChildOf` ni `InSector`).
+- `SectorManager::rebuild(world)` : retrouve les secteurs d'un monde rechargé.
+- `Hierarchy::levelParents(depth)` : le parent de chaque entité d'un niveau, dans le même ordre.
+- `SectorStreamer::setBackgroundRunner(runner)` : le chargement d'un secteur est confié à l'hôte comme une tâche et CyOrbe ne crée aucun fil ; sans coureur, le chargement tourne sur un fil de CyOrbe, comme avant.
+- `CYORBE_TRACE_ENABLED` suit `CYINSIGHTLIB_ENABLED` quand elle n'est pas définie.
+
+### Construction
+
+- `scripts/deps.py` construit CySokl, CySkalyr **et CyKive** depuis le dernier commit de leurs dépôts pour **tous** les presets (runtime Debug, AddressSanitizer, partagé), dans `build/deps/` ; les paquets installés des dépôts voisins ne servent plus. `build.py` et `validate.py` construisent toujours `CyOrbe::CyKive` (le preset `debug` aussi) ; `validate.py` affiche la révision de chaque dépendance.
+- `CYORBE_CYNGINE_STRICT` / `CYORBE_CYNGINE_TIER` reproduisent les options de compilation de Cyngine et ses quatre paliers ; `scripts/validate_cyngine.py` les passe avec le Clang 23.1.7 du moteur sous Windows et dans WSL. Avec clang-cl, CyOrbe ne passe plus `/fp:precise` à côté de `-ffp-contract=off` (Clang 23 refuse la paire). `docs/BuildManifest.md` dit ce qu'un système de construction autre que CMake doit savoir.
+- Nouvelle suite `CyOrbe.ShutdownAllocationRegression` : remplace l'`operator new` global, fait tourner mondes, ordonnanceurs, tampons de commandes et systèmes de tâches, et vérifie qu'il ne reste aucun bloc sur le tas.
+
 ## 0.2.2 — un préfixe fait uniquement des fichiers du dépôt
 
 - Le préfixe installé ne contient plus `cyorbe/persistence/CyKiveCySkalyrAdapter.h`. Cet en-tête était généré par CMake à partir de `cmake/CyKiveCySkalyrAdapter.h.in`, reste du mécanisme provisoire qui laissait varier le nom de l'en-tête de l'adaptateur de CyKive ; il ne faisait qu'inclure `<cykive/reflect/CySkalyrAdapters.h>`. `cyorbe/persistence/WorldSerializer.h` inclut désormais directement l'en-tête de CyKive. Le code qui incluait `cyorbe/persistence/CyKiveCySkalyrAdapter.h` inclut `<cykive/reflect/CySkalyrAdapters.h>` à la place. Aucun résultat, format ni ABI ne change.

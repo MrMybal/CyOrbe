@@ -59,13 +59,12 @@ def main() -> int:
     parser.add_argument("--install", action="store_true",
                         help="Install after building (staged beside the prefix, checked, stale files removed)")
     parser.add_argument("--install-prefix", type=str, default=None, help="Custom install prefix")
-    parser.add_argument("--cykive-prefix", type=str, default=None, help="Path to CyKive install prefix")
+    parser.add_argument("--cykive-prefix", type=str, default=None, help="CyKive install prefix to use instead of the one built from ../CyKive")
     args = parser.parse_args()
 
-    # CySkalyr + CySokl packages matching the preset (built into build/deps/ for debug and asan).
-    cfg_cmd = ["cmake", "--preset", args.preset, deps.prefix_path_arg(deps.prefix_path(args.preset, args.cykive_prefix))]
-    # Always pass the setting (a cached value must not leak in from an earlier run).
-    cfg_cmd.append("-DCYORBE_ENABLE_CYKIVE=ON" if args.cykive_prefix else "-DCYORBE_ENABLE_CYKIVE=AUTO")
+    # CySokl + CySkalyr + CyKive built from the latest commit of each checkout (build/deps/).
+    cfg_cmd = ["cmake", "--preset", args.preset, deps.prefix_path_arg(deps.prefix_path(args.preset, args.cykive_prefix)),
+               "-DCYORBE_ENABLE_CYKIVE=ON"]
     run_cmd(cfg_cmd)
     run_cmd(["cmake", "--build", "--preset", args.preset])
 

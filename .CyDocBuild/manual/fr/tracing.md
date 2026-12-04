@@ -13,7 +13,7 @@ sourceRevision: 1
 Définissez `CYORBE_TRACE=ON` ou utilisez le preset `trace`. Il instrumente l'implémentation de CyOrbe, notamment Core, CAbi et le module CyOrbe::CyKive optionnel. Il n'active pas le suivi dans CySkalyr, CySokl ou CyKive lui-même. Les en-têtes publics C/C++ gardent leurs interfaces et n'exigent pas les en-têtes du SDK de suivi.
 
 ```sh
-python scripts/build.py --preset trace --cykive-prefix ../CyKive/build/install
+python scripts/build.py --preset trace
 ctest --preset trace --output-on-failure
 ```
 

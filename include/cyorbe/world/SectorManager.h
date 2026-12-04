@@ -83,6 +83,11 @@ public:
     [[nodiscard]] size_t sectorCount() const noexcept { return sectors_.size(); }
     void clear() { sectors_.clear(); }
 
+    /// Forgets what it knew and learns the sectors of `world` again from its entities
+    /// that carry a SectorInfo. For a world that was just loaded from a save: the sector
+    /// entities are in it, and the manager has to find them.
+    void rebuild(const World& world);
+
 private:
     double sectorSize_{cyskalyr::kDefaultSectorSize};
     std::unordered_map<cyskalyr::SectorCoord, EntityId, SectorCoordHash> sectors_;

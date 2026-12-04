@@ -75,6 +75,15 @@ public:
         return levels_[depth];
     }
 
+    /// The parent of each entity of level(depth), in the same order (null at depth 0),
+    /// as it was at the last rebuild; a rebuild follows every change of a ChildOf edge.
+    [[nodiscard]] std::span<const EntityId> levelParents(uint32_t depth) const noexcept {
+        if (depth >= parents_.size()) {
+            return {};
+        }
+        return parents_[depth];
+    }
+
     [[nodiscard]] uint32_t depthOf(EntityId entity) const noexcept;
 
     /// Propagates LocalTransform -> WorldTransform across all depth levels.
@@ -108,6 +117,7 @@ public:
 private:
     uint64_t cachedVersion_{0};
     std::vector<std::vector<EntityId>> levels_;
+    std::vector<std::vector<EntityId>> parents_;
     std::vector<uint32_t> depths_;
 };
 

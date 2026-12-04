@@ -7,15 +7,15 @@ set(CYORBE_HAS_CYKIVE @CYORBE_WITH_CYKIVE@)
 set(CYORBE_HAS_TRACE @CYORBE_TRACE@)
 
 # CyOrbe::Core links CySkalyr::CySkalyr (which finds CySokl itself).
-find_dependency(CySkalyr 0.6 CONFIG)
+find_dependency(CySkalyr 0.11 CONFIG)
 
 if(CYORBE_HAS_TRACE)
     find_dependency(CyInsightLib 0.1.0 CONFIG)
 endif()
 
 if(CYORBE_HAS_CYKIVE)
-    # CyKive 0.3 or later, with its CySkalyr adapter (CyKive::CySkalyr).
-    find_dependency(CyKive 0.3 CONFIG REQUIRED)
+    # CyKive 0.4 or later, with its CySkalyr adapter (CyKive::CySkalyr).
+    find_dependency(CyKive 0.4 CONFIG REQUIRED)
 endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/CyOrbeTargets.cmake")

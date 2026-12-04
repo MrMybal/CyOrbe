@@ -152,6 +152,24 @@ uint32_t SectorManager::unloadSector(World& world, cyskalyr::SectorCoord coord, 
     return count;
 }
 
+void SectorManager::rebuild(const World& world) {
+    sectors_.clear();
+    const ComponentId infoId = world.registry().idOf<SectorInfo>();
+    for (const auto& archetype : world.archetypes()) {
+        const uint32_t column = archetype->findDataColumn(infoId);
+        if (column == UINT32_MAX) {
+            continue;
+        }
+        for (uint32_t c = 0u; c < archetype->chunkCount(); ++c) {
+            const Chunk& chunk = archetype->chunks()[c];
+            const auto* infos = static_cast<const SectorInfo*>(archetype->columnPtr(c, column));
+            for (uint32_t row = 0u; row < chunk.count; ++row) {
+                sectors_[infos[row].coord] = world.currentEntity(chunk.entities()[row].index());
+            }
+        }
+    }
+}
+
 std::vector<cyskalyr::SectorCoord> SectorManager::activeSectors() const {
     std::vector<cyskalyr::SectorCoord> coords;
     coords.reserve(sectors_.size());

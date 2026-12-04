@@ -67,6 +67,10 @@ struct RelationPolicy {
     OnDeleteTarget onDeleteTarget{OnDeleteTarget::Remove};
     bool exclusive{false};       ///< If true, each source entity has at most one target for this relation.
     bool fragmentByTarget{false}; ///< If true, adds Pair(rel, target) tag to archetype signature for O(1) chunk filtering.
+    /// sources(rel, target) is in no particular order, and a source leaves its target in
+    /// constant time instead of a walk through the list. For exclusive relations whose targets
+    /// hold many sources (a sector and what is in it); ignored when the relation is not exclusive.
+    bool unorderedSources{false};
 };
 
 /// First-class relation pair Pair(RelationId, TargetEntity).
@@ -130,9 +134,34 @@ public:
     /// Removes reverse index bucket for `target` after cascade/remove handling.
     void clearIncoming(EntityId target);
 
+    /// Visits every (source index, relation, targets) once, in no particular order.
+    /// For whoever must look at all the edges (a host's own state hash) without asking entity by
+    /// entity. fn(uint32_t sourceIndex, RelationId relation, std::span<const EntityId> targets).
+    template <typename Fn>
+    void forEachOutgoing(Fn&& fn) const {
+        for (const auto& [key, targets] : forward_) {
+            if (!targets.empty()) {
+                fn(key.entityIndex, key.relation, std::span<const EntityId>(targets));
+            }
+        }
+    }
+
     [[nodiscard]] uint64_t hierarchyVersion() const noexcept { return hierarchyVersion_; }
 
+    /// Number of edges whose relation is neither ChildOf nor InSector. Those two are
+    /// reachable without walking the store (the hierarchy levels, the archetype signatures);
+    /// whoever must see every edge walks the store only when this is not zero.
+    [[nodiscard]] uint64_t looseEdgeCount() const noexcept { return looseEdges_; }
+
 private:
+    void removeFromReverse(EntityId source, RelationId rel, EntityId target, const RelationPolicy& pol);
+
+    void noteEdges(RelationId rel, int64_t delta) noexcept {
+        if (rel != kRelationChildOf && rel != kRelationInSector) {
+            looseEdges_ = static_cast<uint64_t>(static_cast<int64_t>(looseEdges_) + delta);
+        }
+    }
+
     struct Key {
         uint32_t entityIndex;
         RelationId relation;
@@ -150,10 +179,12 @@ private:
 
     std::unordered_map<Key, std::vector<EntityId>, KeyHash> forward_;
     std::unordered_map<Key, std::vector<EntityId>, KeyHash> reverse_;
+    std::unordered_map<Key, uint32_t, KeyHash> reverseSlot_; ///< (source, rel) -> place in reverse_, unordered relations only
     std::unordered_map<uint32_t, std::vector<RelationId>> outgoingRelations_;
     std::unordered_map<uint32_t, std::vector<RelationId>> incomingRelations_;
 
     uint64_t hierarchyVersion_{1};
+    uint64_t looseEdges_{0};
 };
 
 } // namespace cyorbe

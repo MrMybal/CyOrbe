@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -260,6 +261,158 @@ void testObserversExactTriggering() {
     CHECK(addCount == 2 && setCount == 3 && removeCount == 1);
 }
 
+// Roots created after the last change of a ChildOf edge are in no hierarchy level (the levels are
+// rebuilt only when a ChildOf edge changes). They must still receive their world transform: a world
+// loaded from a save (levels rebuilt) and the running world must agree.
+void testRootsBornAfterLastHierarchyChange() {
+    cyorbe::World world;
+    auto parent = world.createEntity();
+    world.add<cyorbe::LocalTransform>(parent, cyskalyr::DTransform::fromTranslation(cyskalyr::DVec3{10.0, 0.0, 0.0}));
+    world.add<cyorbe::WorldTransform>(parent);
+    auto child = world.createEntity();
+    world.add<cyorbe::LocalTransform>(child, cyskalyr::DTransform::fromTranslation(cyskalyr::DVec3{0.0, 5.0, 0.0}));
+    world.add<cyorbe::WorldTransform>(child);
+    CHECK(world.addRelation<cyorbe::ChildOf>(child, parent));
+    world.propagateTransforms();
+    CHECK(world.get<cyorbe::WorldTransform>(child)->translation == (cyskalyr::DVec3{10.0, 5.0, 0.0}));
+
+    // A lone root, born after the last ChildOf change, with a non-zero local transform.
+    auto lone = world.createEntity();
+    const cyskalyr::DTransform loneLocal{cyskalyr::DVec3{-3.0, 7.0, 2.5}, cyskalyr::DQuat{0.0, 0.0, 0.6, 0.8},
+                                         cyskalyr::DVec3{2.0, 2.0, 2.0}};
+    world.add<cyorbe::LocalTransform>(lone, loneLocal);
+    world.add<cyorbe::WorldTransform>(lone);
+    world.propagateTransforms();
+    const auto* loneWorld = world.get<cyorbe::WorldTransform>(lone);
+    CHECK(loneWorld != nullptr);
+    if (loneWorld != nullptr) {
+        CHECK(loneWorld->translation == loneLocal.translation);
+        CHECK(loneWorld->rotation == loneLocal.rotation);
+        CHECK(loneWorld->scale == loneLocal.scale);
+    }
+    // The hierarchy itself is still right.
+    CHECK(world.get<cyorbe::WorldTransform>(child)->translation == (cyskalyr::DVec3{10.0, 5.0, 0.0}));
+
+    // Many late roots, in parallel: the same result as on one thread, bit for bit.
+    std::vector<cyorbe::EntityId> late;
+    for (uint32_t i = 0u; i < 6000u; ++i) {
+        auto e = world.createEntity();
+        world.add<cyorbe::LocalTransform>(
+            e, cyskalyr::DTransform::fromTranslation(cyskalyr::DVec3{static_cast<double>(i), -1.0, 0.5}));
+        world.add<cyorbe::WorldTransform>(e);
+        late.push_back(e);
+    }
+    cyorbe::WorkStealingJobSystem mtJs(4u);
+    world.propagateTransforms(&mtJs);
+    bool allPlaced = true;
+    for (uint32_t i = 0u; i < late.size(); ++i) {
+        allPlaced = allPlaced && world.get<cyorbe::WorldTransform>(late[i])->translation ==
+                                     (cyskalyr::DVec3{static_cast<double>(i), -1.0, 0.5});
+    }
+    CHECK(allPlaced);
+    const uint64_t parallelHash = world.stateHash64();
+    world.query<cyorbe::Write<cyorbe::WorldTransform>>().each([](cyorbe::WorldTransform& wt) {
+        wt = cyorbe::WorldTransform{};
+    });
+    world.propagateTransforms();
+    CHECK(world.stateHash64() == parallelHash);
+}
+
+// Hierarchy::levelParents, RelationStore::forEachOutgoing / looseEdgeCount, and the unordered
+// sources of InSector (a source leaves its target by a swap with the last one).
+void testRelationAndHierarchyQueries() {
+    cyorbe::World world;
+    auto root = world.createEntity();
+    world.add<cyorbe::LocalTransform>(root);
+    world.add<cyorbe::WorldTransform>(root);
+    auto a = world.createEntity();
+    world.add<cyorbe::LocalTransform>(a);
+    world.add<cyorbe::WorldTransform>(a);
+    auto b = world.createEntity();
+    world.add<cyorbe::LocalTransform>(b);
+    world.add<cyorbe::WorldTransform>(b);
+    CHECK(world.addRelation<cyorbe::ChildOf>(a, root));
+    CHECK(world.addRelation<cyorbe::ChildOf>(b, a));
+    world.propagateTransforms();
+
+    const cyorbe::Hierarchy& h = world.hierarchy();
+    CHECK(h.levelParents(0).size() == h.level(0).size());
+    for (const cyorbe::EntityId p : h.levelParents(0)) {
+        CHECK(!p.isValid());
+    }
+    CHECK(h.levelParents(1).size() == 1u && h.levelParents(1)[0] == root);
+    CHECK(h.levelParents(2).size() == 1u && h.levelParents(2)[0] == a);
+    CHECK(h.levelParents(3).empty());
+
+    // ChildOf and InSector are not loose edges; a user relation is.
+    CHECK(world.relations().looseEdgeCount() == 0u);
+    auto sector = world.createEntity(cyorbe::EntityFlag::IsSector);
+    CHECK(world.addRelation<cyorbe::InSector>(b, sector));
+    CHECK(world.relations().looseEdgeCount() == 0u);
+    constexpr cyorbe::RelationId kLikes = 4000u;
+    world.relations().registerRelation(kLikes, cyorbe::RelationPolicy{"test.Likes"});
+    CHECK(world.addRelation(a, kLikes, b));
+    CHECK(world.addRelation(a, kLikes, root));
+    CHECK(world.relations().looseEdgeCount() == 2u);
+
+    uint32_t childOf = 0u;
+    uint32_t inSector = 0u;
+    uint32_t likes = 0u;
+    world.relations().forEachOutgoing([&](uint32_t, cyorbe::RelationId rel, std::span<const cyorbe::EntityId> targets) {
+        if (rel == cyorbe::kRelationChildOf) {
+            childOf += static_cast<uint32_t>(targets.size());
+        } else if (rel == cyorbe::kRelationInSector) {
+            inSector += static_cast<uint32_t>(targets.size());
+        } else if (rel == kLikes) {
+            likes += static_cast<uint32_t>(targets.size());
+        }
+    });
+    CHECK(childOf == 2u && inSector == 1u && likes == 2u);
+    CHECK(world.removeRelation(a, kLikes, b));
+    CHECK(world.relations().looseEdgeCount() == 1u);
+    CHECK(world.destroyEntity(root)); // cascades to a and b
+    CHECK(world.relations().looseEdgeCount() == 0u);
+
+    // Entities hop between two sectors: the sources of each sector stay exact.
+    auto s0 = world.createEntity(cyorbe::EntityFlag::IsSector);
+    auto s1 = world.createEntity(cyorbe::EntityFlag::IsSector);
+    std::vector<cyorbe::EntityId> ships;
+    for (uint32_t i = 0u; i < 64u; ++i) {
+        auto e = world.createEntity();
+        world.add<Health>(e);
+        CHECK(world.addRelation<cyorbe::InSector>(e, s0));
+        ships.push_back(e);
+    }
+    for (uint32_t i = 0u; i < 64u; i += 3u) {
+        CHECK(world.addRelation<cyorbe::InSector>(ships[i], s1));
+    }
+    for (uint32_t i = 0u; i < 64u; i += 6u) {
+        CHECK(world.addRelation<cyorbe::InSector>(ships[i], s0));
+    }
+    CHECK(world.destroyEntity(ships[1]));
+    uint32_t expect0 = 0u;
+    uint32_t expect1 = 0u;
+    for (uint32_t i = 0u; i < 64u; ++i) {
+        if (i == 1u) {
+            continue;
+        }
+        (world.sectorOf(ships[i]) == s0 ? expect0 : expect1) += 1u;
+    }
+    const auto src0 = world.relations().sources(cyorbe::kRelationInSector, s0);
+    const auto src1 = world.relations().sources(cyorbe::kRelationInSector, s1);
+    CHECK(src0.size() == expect0 && src1.size() == expect1);
+    for (const cyorbe::EntityId e : src0) {
+        CHECK(world.sectorOf(e) == s0);
+    }
+    for (const cyorbe::EntityId e : src1) {
+        CHECK(world.sectorOf(e) == s1);
+    }
+    const auto pair0 = cyorbe::makePairComponentId(cyorbe::kRelationInSector, s0);
+    const auto pair1 = cyorbe::makePairComponentId(cyorbe::kRelationInSector, s1);
+    CHECK(world.query<cyorbe::Read<Health>>().withId(pair0).count() == expect0);
+    CHECK(world.query<cyorbe::Read<Health>>().withId(pair1).count() == expect1);
+}
+
 } // namespace
 
 int main() {
@@ -267,6 +420,8 @@ int main() {
     testSectorAndLocalGridRelations();
     testPrefabsOverridesAndPropagation();
     testObserversExactTriggering();
+    testRootsBornAfterLastHierarchyChange();
+    testRelationAndHierarchyQueries();
 
     if (gFailures != 0) {
         std::fprintf(stderr, "CyOrbe.RelationsPrefabRegression FAILED with %d error(s).\n", gFailures);

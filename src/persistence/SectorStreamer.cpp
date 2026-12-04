@@ -140,16 +140,12 @@ Status SectorStreamer::saveSector(
 
 void SectorStreamer::requestLoadSector(cyskalyr::SectorCoord coord) {
     CYORBE_TRACE_SCOPE("CyOrbe.Streaming.Request");
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (inFlight_.find(coord) != inFlight_.end()) {
-        return;
-    }
-
     const PersistenceRegistry* reg = registry_;
     ISectorStorageBackend* backend = backend_;
 
-    auto fut = std::async(std::launch::async, [reg, backend, coord]() -> StagedSector {
-        CYORBE_TRACE_THREAD("CyOrbe sector loader");
+    // The load is a task. With a background runner (setBackgroundRunner) it is handed to whoever
+    // owns the threads, and CyOrbe creates none; without one, CyOrbe runs it on a thread of its own.
+    auto load = std::make_shared<std::packaged_task<StagedSector()>>([reg, backend, coord]() -> StagedSector {
         CYORBE_TRACE_SCOPE("CyOrbe.Streaming.LoadAsync");
         StagedSector staged{};
         staged.coord = coord;
@@ -170,7 +166,34 @@ void SectorStreamer::requestLoadSector(cyskalyr::SectorCoord coord) {
         return staged;
     });
 
-    inFlight_.emplace(coord, std::move(fut));
+    BackgroundRunner runner;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (inFlight_.find(coord) != inFlight_.end()) {
+            return;
+        }
+        inFlight_.emplace(coord, load->get_future());
+        runner = runner_;
+    }
+    if (runner) {
+        runner([load]() { (*load)(); });
+    } else {
+        // The result goes through the packaged task's future (inFlight_). The future of std::async
+        // is kept only to join the thread: dropped at once, it would wait for the load here.
+        std::lock_guard<std::mutex> lock(mutex_);
+        std::erase_if(loaders_, [](const std::future<void>& f) {
+            return f.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+        });
+        loaders_.push_back(std::async(std::launch::async, [load]() {
+            CYORBE_TRACE_THREAD("CyOrbe sector loader");
+            (*load)();
+        }));
+    }
+}
+
+void SectorStreamer::setBackgroundRunner(BackgroundRunner runner) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    runner_ = std::move(runner);
 }
 
 bool SectorStreamer::isLoadPending(cyskalyr::SectorCoord coord) const {
@@ -195,6 +218,7 @@ void SectorStreamer::waitAll() {
             fut.wait();
         }
     }
+    loaders_.clear(); // joins CyOrbe's own loading threads, whose loads are done
 }
 
 Expected<uint32_t> SectorStreamer::mergeSingleSector(

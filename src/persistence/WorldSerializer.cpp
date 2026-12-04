@@ -110,6 +110,25 @@ namespace cyorbe {
 // EntityRemapContext
 // =============================================================================
 
+namespace {
+
+// Binds the persistent id of every entity to save: first the entities that carry a PersistentId,
+// then the others, which receive automatic ids. In the other order an automatic id could take the
+// value of a PersistentId met later, and two entities would share it in the document (a relation
+// to one would be read back as a relation to the other).
+void bindPersistentIds(const World& world, const std::vector<EntityId>& entities, EntityRemapContext& remap) {
+    for (EntityId e : entities) {
+        if (const auto* pid = world.get<PersistentId>(e); pid != nullptr && pid->uuid != 0ULL) {
+            (void)remap.getOrAssignPersistentId(world, e);
+        }
+    }
+    for (EntityId e : entities) {
+        (void)remap.getOrAssignPersistentId(world, e);
+    }
+}
+
+} // namespace
+
 void EntityRemapContext::clear() {
     entityToPersistent_.clear();
     persistentToEntity_.clear();
@@ -258,9 +277,9 @@ Expected<std::vector<uint8_t>> WorldSerializer::saveBinary(
         if (opts.entityFilter && !opts.entityFilter(e)) {
             continue;
         }
-        (void)remap.getOrAssignPersistentId(world, e);
         entitiesToSave.push_back(e);
     }
+    bindPersistentIds(world, entitiesToSave, remap);
 
     cykive::WriteOptions wOpts{};
     wOpts.deterministic = opts.deterministic;
@@ -369,6 +388,9 @@ Status WorldSerializer::loadBinary(
 
     if (opts.clearWorldBeforeLoad) {
         world.clear();
+        // The document carries the tick it was saved at and nothing read it back, so a
+        // world saved again after a load did not give the same bytes.
+        world.setCurrentTick(doc.worldTick);
     }
 
     EntityRemapContext localRemap;
@@ -466,9 +488,9 @@ Expected<std::string> WorldSerializer::saveJson(
         if (opts.entityFilter && !opts.entityFilter(e)) {
             continue;
         }
-        (void)remap.getOrAssignPersistentId(world, e);
         entitiesToSave.push_back(e);
     }
+    bindPersistentIds(world, entitiesToSave, remap);
 
     cykive::JsonWriteOptions jOpts{};
     jOpts.pretty = true;
@@ -608,6 +630,14 @@ Status WorldSerializer::loadJson(
 
     if (opts.clearWorldBeforeLoad) {
         world.clear();
+        // As in loadBinary, the tick of the document is read back.
+        if (auto tickIt = rootObj->find("worldTick"); tickIt != rootObj->end()) {
+            if (const auto* u = std::get_if<uint64_t>(&tickIt->second.data)) {
+                world.setCurrentTick(*u);
+            } else if (const auto* i = std::get_if<int64_t>(&tickIt->second.data); i != nullptr && *i > 0) {
+                world.setCurrentTick(static_cast<uint64_t>(*i));
+            }
+        }
     }
 
     EntityRemapContext localRemap;

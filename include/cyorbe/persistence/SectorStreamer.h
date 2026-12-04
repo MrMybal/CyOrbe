@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -71,7 +72,16 @@ public:
         cyskalyr::SectorCoord coord,
         EntityRemapContext* globalRemap = nullptr);
 
-    /// Starts asynchronous background loading of `coord` into an isolated StagingWorld.
+    /// Where a sector load runs. The runner receives the load as a task and must run it exactly
+    /// once, on any thread (a host hands in the background threads of its own pool): with a runner,
+    /// CyOrbe creates no thread. Without one, each load runs on a thread of CyOrbe's own
+    /// (std::async). waitAll() and the destructor wait for every load requested, so a runner must
+    /// not drop a task.
+    using BackgroundRunner = std::function<void(std::function<void()>)>;
+    void setBackgroundRunner(BackgroundRunner runner);
+
+    /// Starts loading `coord` into an isolated StagingWorld, on the background runner (or on a
+    /// thread of CyOrbe's own when there is none). A load already in flight is not started again.
     void requestLoadSector(cyskalyr::SectorCoord coord);
 
     [[nodiscard]] bool isLoadPending(cyskalyr::SectorCoord coord) const;
@@ -112,6 +122,8 @@ private:
 
     mutable std::mutex mutex_;
     std::unordered_map<cyskalyr::SectorCoord, std::future<StagedSector>, SectorCoordHash> inFlight_;
+    BackgroundRunner runner_;
+    std::vector<std::future<void>> loaders_; ///< CyOrbe's own loading threads (no runner), joined
 };
 
 } // namespace cyorbe

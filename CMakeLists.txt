@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(CyOrbe
-    VERSION 0.2.2
+    VERSION 0.3.0
     DESCRIPTION "Data-oriented C++20 Entity Component System and World Manager for Cyngine"
     LANGUAGES CXX C
 )
@@ -23,11 +23,52 @@ set(CYORBE_ENABLE_CYKIVE "AUTO" CACHE STRING "Enable CyOrbe::CyKive persistence 
 set_property(CACHE CYORBE_ENABLE_CYKIVE PROPERTY STRINGS AUTO ON OFF)
 
 # ------------------------------------------------------------------------------
-# CySkalyr: the shared maths library of Cyngine (brings CySokl 0.2 through find_dependency).
+# Cyngine's build conditions (docs/BuildManifest.md). The engine compiles CyOrbe's sources itself,
+# with Clang 23 (clang-cl on Windows) and its own options; these two settings reproduce them so that
+# the library is validated as the engine builds it (scripts/validate_cyngine.py).
+# ------------------------------------------------------------------------------
+option(CYORBE_CYNGINE_STRICT "Compile CyOrbe targets with the warning, floating-point and C runtime options of Cyngine (Clang only)" OFF)
+set(CYORBE_CYNGINE_TIER "" CACHE STRING "Reproduce a Cyngine build tier: empty, Debug, Development, Test or Shipping (implies CYORBE_CYNGINE_STRICT)")
+set_property(CACHE CYORBE_CYNGINE_TIER PROPERTY STRINGS "" Debug Development Test Shipping)
+if(NOT CYORBE_CYNGINE_TIER STREQUAL "")
+    if(NOT CYORBE_CYNGINE_TIER MATCHES "^(Debug|Development|Test|Shipping)$")
+        message(FATAL_ERROR "CYORBE_CYNGINE_TIER must be empty, Debug, Development, Test or Shipping (got '${CYORBE_CYNGINE_TIER}')")
+    endif()
+    if(NOT PROJECT_IS_TOP_LEVEL)
+        message(FATAL_ERROR "CYORBE_CYNGINE_TIER is for a standalone CyOrbe build only")
+    endif()
+    if(CYORBE_SANITIZE_ADDRESS OR CYORBE_SANITIZE_UNDEFINED)
+        message(FATAL_ERROR "CYORBE_CYNGINE_TIER does not combine with the sanitizers")
+    endif()
+    set(CYORBE_CYNGINE_STRICT ON)
+    # The tier alone decides optimisation and NDEBUG, whatever CMAKE_BUILD_TYPE says.
+    foreach(_cfg IN ITEMS DEBUG RELEASE RELWITHDEBINFO MINSIZEREL)
+        foreach(_lang IN ITEMS C CXX)
+            set(CMAKE_${_lang}_FLAGS_${_cfg} "")
+        endforeach()
+        set(CMAKE_EXE_LINKER_FLAGS_${_cfg} "")
+        set(CMAKE_SHARED_LINKER_FLAGS_${_cfg} "")
+    endforeach()
+endif()
+if(CYORBE_CYNGINE_STRICT AND NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    message(FATAL_ERROR "CYORBE_CYNGINE_STRICT needs Clang (clang-cl on Windows), as Cyngine does (found ${CMAKE_CXX_COMPILER_ID})")
+endif()
+# Clang 23 reports __COUNTER__ (used by CyInsightLib's trace macros) under -Wpedantic.
+include(CheckCXXCompilerFlag)
+set(CYORBE_COUNTER_WARNING_OFF "")
+if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    check_cxx_compiler_flag(-Wc2y-extensions CYORBE_HAS_WC2Y_EXTENSIONS)
+    if(CYORBE_HAS_WC2Y_EXTENSIONS)
+        set(CYORBE_COUNTER_WARNING_OFF -Wno-c2y-extensions)
+    endif()
+endif()
+
+# ------------------------------------------------------------------------------
+# CySkalyr: the shared maths library of Cyngine (brings CySokl 0.3 through find_dependency).
 # CySkalyr::CySkalyr propagates C++20, CySokl::CySokl and -ffp-contract=off (GCC / Clang).
 # Static or shared is decided by the package found (scripts/deps.py picks it per preset).
 # ------------------------------------------------------------------------------
-find_package(CySkalyr 0.6 CONFIG REQUIRED)
+find_package(CySkalyr 0.11 CONFIG REQUIRED)
 
 # ------------------------------------------------------------------------------
 # Detect optional CyKive early so compiler options stay 100% consistent across all targets.
@@ -37,14 +78,14 @@ find_package(CySkalyr 0.6 CONFIG REQUIRED)
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/CyKiveCySkalyrAdapter.cmake")
 set(CYORBE_WITH_CYKIVE OFF)
 if(NOT CYORBE_ENABLE_CYKIVE STREQUAL "OFF" AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/persistence/WorldSerializer.cpp")
-    # CyKive 0.3 or later: its CySkalyr adapter, and the delta encoding of the reference bytes of
-    # tests/data/format-v2 (CyKive 0.1 encoded the patches and the replication packets differently).
+    # CyKive 0.4 or later (the release CyOrbe is validated against): its CySkalyr adapter, and the
+    # delta encoding of the reference bytes of tests/data/format-v2.
     if(CYORBE_ENABLE_CYKIVE STREQUAL "ON")
-        find_package(CyKive 0.3 CONFIG REQUIRED)
+        find_package(CyKive 0.4 CONFIG REQUIRED)
     else()
-        find_package(CyKive 0.3 CONFIG QUIET)
+        find_package(CyKive 0.4 CONFIG QUIET)
         if(NOT CyKive_FOUND AND CyKive_CONSIDERED_VERSIONS)
-            message(WARNING "CyOrbe::CyKive is not built: it requires CyKive 0.3 or later, found ${CyKive_CONSIDERED_VERSIONS}.")
+            message(WARNING "CyOrbe::CyKive is not built: it requires CyKive 0.4 or later, found ${CyKive_CONSIDERED_VERSIONS}.")
         endif()
     endif()
     if(CyKive_FOUND)
@@ -57,7 +98,7 @@ if(NOT CYORBE_ENABLE_CYKIVE STREQUAL "OFF" AND EXISTS "${CMAKE_CURRENT_SOURCE_DI
                 "CyOrbe::CyKive cannot be built: ${_cyorbe_adapter_problem}.\n"
                 "CyOrbe's persistence (world documents, prefab assets and patches, sector files, replication, "
                 "rollback) stores CySkalyr types through CyKive's CySkalyr adapter: ${CYORBE_CYKIVE_ADAPTER_EXPECTED}. "
-                "Install CyKive 0.3 or later built with -DCYKIVE_WITH_CYSKALYR=ON, or configure with "
+                "Install CyKive 0.4 or later built with -DCYKIVE_WITH_CYSKALYR=ON, or configure with "
                 "-DCYORBE_ENABLE_CYKIVE=OFF (Core and CAbi do not need CyKive).")
             string(JOIN "" _cyorbe_adapter_message ${_cyorbe_adapter_message})
             if(CYORBE_ENABLE_CYKIVE STREQUAL "ON")
@@ -78,10 +119,16 @@ function(cyorbe_apply_compile_options target_name)
             /W4
             /permissive-
             /Zc:__cplusplus
-            /fp:precise
             /utf-8
             /wd4324 # structure padded due to alignment specifier (expected for 64B alignas)
         )
+        if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+            # clang-cl: no contraction, no fast-math. Clang 23 rejects /fp:precise next to
+            # -ffp-contract=off (-Woverriding-option), and the pair says nothing more.
+            target_compile_options(${target_name} PRIVATE /clang:-ffp-contract=off /clang:-fno-fast-math)
+        else()
+            target_compile_options(${target_name} PRIVATE /fp:precise)
+        endif()
         if(CYORBE_SANITIZE_ADDRESS)
             target_compile_options(${target_name} PRIVATE /fsanitize=address /Zi)
             # Every library of an MSVC ASan process must agree on the STL container annotations: the
@@ -107,6 +154,59 @@ function(cyorbe_apply_compile_options target_name)
             target_compile_options(${target_name} PRIVATE -fsanitize=undefined -fno-omit-frame-pointer -g)
             target_link_options(${target_name} PRIVATE -fsanitize=undefined)
         endif()
+    endif()
+    if(CYORBE_COUNTER_WARNING_OFF)
+        target_compile_options(${target_name} PRIVATE ${CYORBE_COUNTER_WARNING_OFF})
+    endif()
+    cyorbe_apply_cyngine_options(${target_name})
+endfunction()
+
+# cyorbe_apply_cyngine_options(<target>): Cyngine's options (CYORBE_CYNGINE_STRICT) and the
+# optimisation and definitions of its tier (CYORBE_CYNGINE_TIER). C and C++ targets.
+function(cyorbe_apply_cyngine_options target_name)
+    if(NOT CYORBE_CYNGINE_STRICT)
+        return()
+    endif()
+    get_target_property(_type ${target_name} TYPE)
+    if(MSVC)
+        target_compile_options(${target_name} PRIVATE /WX /Zi $<$<COMPILE_LANGUAGE:CXX>:/EHsc>)
+        target_compile_definitions(${target_name} PRIVATE _ITERATOR_DEBUG_LEVEL=0)
+        set_target_properties(${target_name} PROPERTIES MSVC_RUNTIME_LIBRARY MultiThreadedDLL)
+        if(_type STREQUAL "EXECUTABLE")
+            target_link_options(${target_name} PRIVATE /DEBUG)
+        endif()
+    else()
+        target_compile_options(${target_name} PRIVATE -Werror -g -fno-omit-frame-pointer
+                               -ffp-contract=off -fno-fast-math)
+        target_link_options(${target_name} PRIVATE -fuse-ld=lld)
+        # Cyngine links libstdc++ into the executable; not when the shared trace runtime (another C++
+        # shared library) shares the process: one copy of libstdc++ only.
+        if(_type STREQUAL "EXECUTABLE" AND NOT CYORBE_TRACE)
+            target_link_options(${target_name} PRIVATE -static-libstdc++ -static-libgcc)
+        endif()
+    endif()
+    set_target_properties(${target_name} PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+    if(CYORBE_CYNGINE_TIER STREQUAL "")
+        return()
+    endif()
+    string(TOUPPER "${CYORBE_CYNGINE_TIER}" _tier)
+    target_compile_definitions(${target_name} PRIVATE CYNGINE_BUILD_${_tier}=1)
+    if(CYORBE_CYNGINE_TIER MATCHES "^(Debug|Development)$")
+        target_compile_definitions(${target_name} PRIVATE CYNGINE_ASSERTS=1)
+    else()
+        target_compile_definitions(${target_name} PRIVATE CYNGINE_ASSERTS=0 NDEBUG)
+    endif()
+    if(CYORBE_CYNGINE_TIER STREQUAL "Debug")
+        target_compile_options(${target_name} PRIVATE $<IF:$<BOOL:${MSVC}>,/Od,-O0>)
+    elseif(CYORBE_CYNGINE_TIER STREQUAL "Shipping")
+        # ThinLTO: the archiver must be llvm-lib / llvm-ar (the Cyngine toolchain file sets them).
+        target_compile_options(${target_name} PRIVATE $<IF:$<BOOL:${MSVC}>,/clang:-O3,-O3> -flto=thin)
+        if(NOT MSVC)
+            target_link_options(${target_name} PRIVATE -flto=thin)
+        endif()
+    else()
+        target_compile_options(${target_name} PRIVATE $<IF:$<BOOL:${MSVC}>,/O2,-O2>)
     endif()
 endfunction()
 
@@ -300,6 +400,12 @@ if(CYORBE_BUILD_TESTS)
     cyorbe_apply_compile_options(CyOrbeCySkalyrLinkTests)
     add_test(NAME CyOrbe.CySkalyrLink COMMAND CyOrbeCySkalyrLinkTests)
 
+    # Replaces the global operator new / delete to count what is left once everything is destroyed.
+    add_executable(CyOrbeShutdownAllocationTests tests/ShutdownAllocationRegression.cpp)
+    target_link_libraries(CyOrbeShutdownAllocationTests PRIVATE CyOrbe::Core)
+    cyorbe_apply_compile_options(CyOrbeShutdownAllocationTests)
+    add_test(NAME CyOrbe.ShutdownAllocationRegression COMMAND CyOrbeShutdownAllocationTests)
+
     if(CYORBE_BUILD_CABI)
         add_executable(CyOrbeCAbiTests tests/CAbiRegression.c)
         target_link_libraries(CyOrbeCAbiTests PRIVATE CyOrbe::CAbi)
@@ -320,6 +426,7 @@ if(CYORBE_BUILD_TESTS)
                 target_link_options(CyOrbeCAbiTests PRIVATE -fsanitize=address)
             endif()
         endif()
+        cyorbe_apply_cyngine_options(CyOrbeCAbiTests)
         add_test(NAME CyOrbe.CAbiRegression COMMAND CyOrbeCAbiTests)
     endif()
 
