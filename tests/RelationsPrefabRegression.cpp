@@ -413,6 +413,113 @@ void testRelationAndHierarchyQueries() {
     CHECK(world.query<cyorbe::Read<Health>>().withId(pair1).count() == expect1);
 }
 
+// A handle that outlived its entity names nothing. Relations are stored by index: a stale
+// source or target used to remove the relation of whichever entity took the slot since.
+void testStaleHandlesLeaveRelationsAlone() {
+    cyorbe::World world;
+    constexpr cyorbe::RelationId kLikes = 4001u;
+    world.relations().registerRelation(kLikes, cyorbe::RelationPolicy{"test.Likes2"});
+
+    const auto keeper = world.createEntity();
+    const auto oldTarget = world.createEntity();
+    CHECK(world.addRelation(keeper, kLikes, oldTarget));
+    CHECK(world.destroyEntity(oldTarget));
+    const auto newTarget = world.createEntity(); // takes the slot of oldTarget
+    CHECK(newTarget.index() == oldTarget.index());
+    CHECK(newTarget.generation() != oldTarget.generation());
+    CHECK(world.addRelation(keeper, kLikes, newTarget));
+
+    // The stale target: nothing is removed, by the world or by the store itself.
+    CHECK(!world.removeRelation(keeper, kLikes, oldTarget));
+    CHECK(!world.relations().remove(keeper, kLikes, oldTarget));
+    CHECK(world.hasRelation(keeper, kLikes, newTarget));
+
+    // The stale source: the entity that took its slot keeps its relation.
+    const auto oldSource = world.createEntity();
+    CHECK(world.addRelation(oldSource, kLikes, keeper));
+    CHECK(world.destroyEntity(oldSource));
+    const auto newSource = world.createEntity();
+    CHECK(newSource.index() == oldSource.index());
+    CHECK(world.addRelation(newSource, kLikes, keeper));
+    CHECK(!world.removeRelation(oldSource, kLikes, keeper));
+    CHECK(world.hasRelation(newSource, kLikes, keeper));
+
+    // The live handles still remove.
+    CHECK(world.removeRelation(newSource, kLikes, keeper));
+    CHECK(world.removeRelation(keeper, kLikes, newTarget));
+    CHECK(world.relations().looseEdgeCount() == 0u);
+}
+
+// Propagation marks a WorldTransform column as modified only where a value changed. It
+// used to mark every chunk at every step (and, in the level pass, from several workers at once).
+void testOnlyMovedTransformsAreMarked() {
+    cyorbe::World world;
+    constexpr uint32_t kPairs = 1500u; // enough children for the level pass to run on the workers
+    std::vector<cyorbe::EntityId> roots;
+    std::vector<cyorbe::EntityId> children;
+    for (uint32_t i = 0u; i < kPairs; ++i) {
+        const auto root = world.createEntity();
+        world.add<cyorbe::LocalTransform>(root, cyskalyr::DVec3{static_cast<double>(i), 0.0, 0.0},
+                                          cyskalyr::DQuat{0.0, 0.0, 0.0, 1.0}, cyskalyr::DVec3{1.0, 1.0, 1.0});
+        world.add<cyorbe::WorldTransform>(root);
+        const auto child = world.createEntity();
+        world.add<cyorbe::LocalTransform>(child, cyskalyr::DVec3{0.0, 1.0, 0.0},
+                                          cyskalyr::DQuat{0.0, 0.0, 0.0, 1.0}, cyskalyr::DVec3{1.0, 1.0, 1.0});
+        world.add<cyorbe::WorldTransform>(child);
+        CHECK(world.addRelation<cyorbe::ChildOf>(child, root));
+        roots.push_back(root);
+        children.push_back(child);
+    }
+    cyorbe::WorkStealingJobSystem mtJs(4u);
+
+    struct Seen {
+        uint32_t chunks = 0u;
+        uint32_t rows = 0u;
+    };
+    const auto changedSince = [&](uint64_t tick) {
+        Seen seen;
+        world.query<cyorbe::Read<cyorbe::WorldTransform>, cyorbe::Changed<cyorbe::WorldTransform>>()
+            .sinceTick(tick)
+            .eachChunk([&](cyorbe::ChunkView& chunk, const cyorbe::WorldTransform*) {
+                ++seen.chunks;
+                seen.rows += chunk.count();
+            });
+        return seen;
+    };
+
+    world.propagateTransforms(&mtJs);
+    const Seen all = changedSince(0u);
+    CHECK(all.rows == 2u * kPairs);
+    CHECK(all.chunks > 2u);
+
+    // Nothing moves: nothing is marked, on the workers or on one thread.
+    uint64_t last = world.currentTick();
+    world.advanceTick();
+    world.propagateTransforms(&mtJs);
+    world.propagateTransforms();
+    CHECK(changedSince(last).chunks == 0u);
+
+    // One root moves: its chunk and the chunk of its child, and no other.
+    last = world.currentTick();
+    world.advanceTick();
+    auto* local = world.getMut<cyorbe::LocalTransform>(roots[7]);
+    CHECK(local != nullptr);
+    if (local != nullptr) {
+        local->translation.x = 5000.0;
+    }
+    world.propagateTransforms(&mtJs);
+    const Seen moved = changedSince(last);
+    CHECK(moved.chunks >= 1u);
+    CHECK(moved.chunks <= 2u);
+    CHECK(moved.chunks < all.chunks);
+    const auto* childWorld = world.get<cyorbe::WorldTransform>(children[7]);
+    CHECK(childWorld != nullptr);
+    if (childWorld != nullptr) {
+        CHECK(approxEqual(childWorld->translation.x, 5000.0));
+        CHECK(approxEqual(childWorld->translation.y, 1.0));
+    }
+}
+
 } // namespace
 
 int main() {
@@ -422,6 +529,8 @@ int main() {
     testObserversExactTriggering();
     testRootsBornAfterLastHierarchyChange();
     testRelationAndHierarchyQueries();
+    testStaleHandlesLeaveRelationsAlone();
+    testOnlyMovedTransformsAreMarked();
 
     if (gFailures != 0) {
         std::fprintf(stderr, "CyOrbe.RelationsPrefabRegression FAILED with %d error(s).\n", gFailures);

@@ -20,6 +20,11 @@ struct ComponentTraits<PrefabTag> {
     static constexpr std::string_view kCustomName = "cyorbe.PrefabTag";
 };
 
+/// Component id of cyorbe::PersistentId (cyorbe/persistence/WorldSerializer.h, which checks that the
+/// two agree). The persistent id is who an entity is, not what it is made of: an instance never
+/// inherits the one of its prefab. CyOrbe::Core names it by its id because it does not see CyKive.
+inline constexpr ComponentId kPersistentIdComponentId = stableComponentId("cyorbe.PersistentId");
+
 /// Manages in-memory Prefab templates, InstanceOf instantiation, local component overrides,
 /// and propagation of Prefab changes to non-overridden instances.
 class PrefabManager {

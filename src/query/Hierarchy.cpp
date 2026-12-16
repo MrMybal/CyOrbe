@@ -5,9 +5,24 @@
 #include "cyorbe/world/World.h"
 
 #include <algorithm>
+#include <cstring>
 #include <limits>
 
 namespace cyorbe {
+
+namespace {
+
+// A world transform is written, and its column marked as modified, only when its value changes.
+// Every chunk used to be marked at every step, so a query on Changed<WorldTransform> saw the whole
+// world as moving. The comparison is on the bits (a transform is ten doubles with no padding), so
+// that what is stored is exactly what a fresh computation gives.
+static_assert(sizeof(WorldTransform) == 10u * sizeof(double));
+
+[[nodiscard]] inline bool sameBits(const WorldTransform& a, const WorldTransform& b) noexcept {
+    return std::memcmp(&a, &b, sizeof(WorldTransform)) == 0;
+}
+
+} // namespace
 
 void Hierarchy::sync(const World& world) {
     const uint64_t ver = world.relations().hierarchyVersion();
@@ -134,14 +149,21 @@ void Hierarchy::propagateTransforms(World& world, IJobSystem* jobSystem) {
                 const EntityId* entities = chunk.entities();
                 const auto* local = static_cast<const LocalTransform*>(rc.archetype->columnPtr(rc.chunk, rc.localColumn));
                 auto* wt = static_cast<WorldTransform*>(rc.archetype->columnPtr(rc.chunk, rc.worldColumn));
+                bool changed = false;
                 for (uint32_t row = 0u; row < chunk.count; ++row) {
                     const uint32_t idx = entities[row].index();
                     if (idx < depths_.size() && depths_[idx] != 0u && depths_[idx] < kNoDepth) {
                         continue; // a child: its level writes it
                     }
-                    wt[row] = WorldTransform{local[row]}; // a root's local transform is its world transform
+                    const WorldTransform next{local[row]}; // a root's local transform is its world transform
+                    if (!sameBits(wt[row], next)) {
+                        wt[row] = next;
+                        changed = true;
+                    }
                 }
-                rc.archetype->markColumnModified(rc.chunk, rc.worldColumn, tick);
+                if (changed) {
+                    rc.archetype->markColumnModified(rc.chunk, rc.worldColumn, tick); // one worker per chunk
+                }
             }
         };
 
@@ -176,6 +198,10 @@ void Hierarchy::propagateTransforms(World& world, IJobSystem* jobSystem) {
         }
     }
     const uint64_t tick = world.currentTick();
+    // One byte per node of the level, set by the worker that changed it. The columns are marked
+    // afterwards on this thread: two workers on two rows of one chunk used to write the same tick
+    // word at the same time.
+    std::vector<uint8_t> moved;
 
     for (uint32_t depth = 1u; depth < levels_.size(); ++depth) {
         const auto& nodes = levels_[depth];
@@ -183,6 +209,7 @@ void Hierarchy::propagateTransforms(World& world, IJobSystem* jobSystem) {
         if (nodes.empty()) {
             continue;
         }
+        moved.assign(nodes.size(), uint8_t{0});
 
         auto processLevel = [&](uint32_t begin, uint32_t end, uint32_t /*workerIdx*/) {
             for (uint32_t i = begin; i < end; ++i) {
@@ -198,9 +225,6 @@ void Hierarchy::propagateTransforms(World& world, IJobSystem* jobSystem) {
                     loc.archetype->componentPtr(loc.chunkIndex, cols.local, loc.rowIndex));
                 auto* wt = static_cast<WorldTransform*>(
                     loc.archetype->componentPtr(loc.chunkIndex, cols.world, loc.rowIndex));
-                if (loc.archetype->columnModifiedTick(loc.chunkIndex, cols.world) != tick) {
-                    loc.archetype->markColumnModified(loc.chunkIndex, cols.world, tick);
-                }
 
                 const WorldTransform* parentWt = nullptr;
                 const EntityLocation parentLoc = world.entityLocation(parents[i]);
@@ -211,10 +235,12 @@ void Hierarchy::propagateTransforms(World& world, IJobSystem* jobSystem) {
                             parentLoc.archetype->componentPtr(parentLoc.chunkIndex, parentColumn, parentLoc.rowIndex));
                     }
                 }
-                if (parentWt != nullptr) {
-                    *wt = WorldTransform{*parentWt * *local}; // cyskalyr::DTransform: applies local first
-                } else {
-                    *wt = WorldTransform{*local};
+                // cyskalyr::DTransform: applies local first
+                const WorldTransform next = parentWt != nullptr ? WorldTransform{*parentWt * *local}
+                                                                : WorldTransform{*local};
+                if (!sameBits(*wt, next)) {
+                    *wt = next;
+                    moved[i] = uint8_t{1};
                 }
             }
         };
@@ -223,6 +249,17 @@ void Hierarchy::propagateTransforms(World& world, IJobSystem* jobSystem) {
             jobSystem->parallelFor(static_cast<uint32_t>(nodes.size()), 256u, processLevel);
         } else {
             processLevel(0u, static_cast<uint32_t>(nodes.size()), 0u);
+        }
+
+        for (size_t i = 0u; i < nodes.size(); ++i) {
+            if (moved[i] == 0u) {
+                continue;
+            }
+            const EntityLocation loc = world.entityLocation(nodes[i]);
+            const uint32_t column = columns[loc.archetype->id()].world; // checked by the worker
+            if (loc.archetype->columnModifiedTick(loc.chunkIndex, column) != tick) {
+                loc.archetype->markColumnModified(loc.chunkIndex, column, tick);
+            }
         }
     }
 }

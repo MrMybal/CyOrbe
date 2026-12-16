@@ -90,9 +90,9 @@ it); the minimum versions are those commits' versions.
 
 | Library | Version required | Revision validated | Needed by |
 |---|---|---|---|
-| CySokl | 0.3.1 (through CySkalyr) | `a2a6c2db879d62883dbf362215f814ddb6dfc73e` (0.3.1) | Core |
-| CySkalyr | 0.12.0 (`find_package(CySkalyr 0.12.0)`) | `a1414a456c77c6c38cd94f8012d2d67cb36ef8bf` (0.12.0) | Core |
-| CyKive | 0.5.0 with `CYKIVE_WITH_CYSKALYR=ON` (`find_package(CyKive 0.5.0)`) | `66360a64f3577ac2f4da02e3fe56f77870a0cf01` (0.5.0) | CyOrbe::CyKive |
+| CySokl | 0.4.0 (through CySkalyr) | `19bd887ec65737ec11f04e8d43023dd9dc9494b7` (0.4.0) | Core |
+| CySkalyr | 0.12.1 (`find_package(CySkalyr 0.12.1)`) | `87ec6dd4d0ba06aa3166f7659ae8d1923395a54b` (0.12.1) | Core |
+| CyKive | 0.5.0 with `CYKIVE_WITH_CYSKALYR=ON` (`find_package(CyKive 0.5.0)`) | `e0543b77a3b23e460168c22264fe17bc267e7062` (0.5.0) | CyOrbe::CyKive |
 | CyInsightLib | 0.1.1 (`find_package(CyInsightLib 0.1.1)`) | `bc844721f2c1be0d037cc506be4f7d0d921329a4` (tag `v0.1.1`) | only when `CYORBE_TRACE_ENABLED` is 1, as one shared runtime for the process |
 
 ## Grouping sources (unity build)
@@ -131,6 +131,8 @@ Not verified: compile the sources file by file.
 | `CyOrbe.SchedulerDeterminismRegression` | `tests/SchedulerDeterminismRegression.cpp` |
 | `CyOrbe.CySkalyrLink` | `tests/CySkalyrLink.cpp` |
 | `CyOrbe.ShutdownAllocationRegression` | `tests/ShutdownAllocationRegression.cpp` (replaces the global `operator new`) |
+| `CyOrbe.TagColumnAccess` | `tests/TagColumnAccess.cpp` (`With<Tag>`: the control) |
+| `CyOrbe.TagColumnReadRejected`, `CyOrbe.TagColumnWriteRejected` | `tests/TagColumnAccess.cpp` with `CYORBE_EXPECT_TAG_READ` / `CYORBE_EXPECT_TAG_WRITE`: targets left out of the build; the test builds them and passes only if the build stops on the `static_assert` of `cyorbe/query/Query.h`. Not a source of the library: an engine that ports the suites can leave these two out |
 | `CyOrbe.CAbiRegression` | `tests/CAbiRegression.c` (with CyOrbe::CAbi) |
 | `CyOrbe.CyKivePersistenceRegression` | `tests/CyKivePersistenceRegression.cpp` (with CyOrbe::CyKive) |
 | `CyOrbe.FormatVersionRegression` | `tests/FormatVersionRegression.cpp` (with CyOrbe::CyKive) |

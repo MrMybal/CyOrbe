@@ -17,8 +17,8 @@ Core et CAbi lient deux bibliothèques Cyngine, CySkalyr et CySokl (MIT, même a
 
 | Composant | Licence | Périmètre |
 | --- | --- | --- |
-| CySkalyr 0.12.0 | MIT | Maths (vecteurs, quaternions, transformations, secteurs), nécessaire à Core et CAbi |
-| CySokl 0.3.1 | MIT | Bibliothèque socle utilisée par CySkalyr, nécessaire à Core et CAbi |
+| CySkalyr 0.12.1 | MIT | Maths (vecteurs, quaternions, transformations, secteurs), nécessaire à Core et CAbi |
+| CySokl 0.4.0 | MIT | Bibliothèque socle utilisée par CySkalyr, nécessaire à Core et CAbi |
 | CyKive | MIT | Cible optionnelle de persistance, streaming, réplication et rollback |
 | CyInsightLib 0.1.1 | MIT | Runtime partagé de suivi optionnel ; activé uniquement avec `CYORBE_TRACE=ON` |
 | CyDoc 0.2.0 | MIT | Lecteur de cette documentation et outils de génération |

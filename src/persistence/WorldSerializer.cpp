@@ -186,6 +186,16 @@ EntityId EntityRemapContext::findEntity(uint64_t persistentId) const noexcept {
     return EntityId::null();
 }
 
+std::vector<EntityId> EntityRemapContext::boundEntities() const {
+    std::vector<EntityId> entities;
+    entities.reserve(persistentToEntity_.size());
+    for (const auto& [persistentId, entity] : persistentToEntity_) {
+        entities.push_back(entity);
+    }
+    std::sort(entities.begin(), entities.end(), [](EntityId a, EntityId b) { return a.index() < b.index(); });
+    return entities;
+}
+
 void EntityRemapContext::encodeRef(const World& world, EntityRef& ref) {
     if (ref.entity.isValid() && world.isAlive(ref.entity)) {
         ref.persistentId = getOrAssignPersistentId(world, ref.entity);
@@ -253,6 +263,40 @@ const ComponentCodec* PersistenceRegistry::findByName(std::string_view name) con
 // WorldSerializer — Binary (.cykive)
 // =============================================================================
 
+namespace {
+
+// The entities of a save, in canonical EntityId::index() order.
+[[nodiscard]] std::vector<EntityId> entitiesToSaveOf(const World& world, const WorldSaveOptions& opts) {
+    std::vector<EntityId> entities;
+    if (!opts.entities.empty()) {
+        // The caller's list, instead of every slot of the world.
+        entities.reserve(opts.entities.size());
+        for (const EntityId e : opts.entities) {
+            if (world.isAlive(e) && (!opts.entityFilter || opts.entityFilter(e))) {
+                entities.push_back(e);
+            }
+        }
+        std::sort(entities.begin(), entities.end(), [](EntityId a, EntityId b) { return a.index() < b.index(); });
+        entities.erase(std::unique(entities.begin(), entities.end()), entities.end());
+        return entities;
+    }
+    const uint32_t slotCount = world.entitySlotCount();
+    entities.reserve(world.entityCount());
+    for (uint32_t idx = 0u; idx < slotCount; ++idx) {
+        const EntityId e = world.currentEntity(idx);
+        if (!e.isValid()) {
+            continue;
+        }
+        if (opts.entityFilter && !opts.entityFilter(e)) {
+            continue;
+        }
+        entities.push_back(e);
+    }
+    return entities;
+}
+
+} // namespace
+
 Expected<std::vector<uint8_t>> WorldSerializer::saveBinary(
     const World& world,
     const WorldSaveOptions& opts,
@@ -266,19 +310,7 @@ Expected<std::vector<uint8_t>> WorldSerializer::saveBinary(
     EntityRemapContext& remap = remapCtx != nullptr ? *remapCtx : localRemap;
 
     // Pass 1: collect entities in canonical EntityId::index() order & bind persistentIds
-    std::vector<EntityId> entitiesToSave;
-    const uint32_t slotCount = world.entitySlotCount();
-    entitiesToSave.reserve(world.entityCount());
-    for (uint32_t idx = 0u; idx < slotCount; ++idx) {
-        const EntityId e = world.currentEntity(idx);
-        if (!e.isValid()) {
-            continue;
-        }
-        if (opts.entityFilter && !opts.entityFilter(e)) {
-            continue;
-        }
-        entitiesToSave.push_back(e);
-    }
+    const std::vector<EntityId> entitiesToSave = entitiesToSaveOf(world, opts);
     bindPersistentIds(world, entitiesToSave, remap);
 
     cykive::WriteOptions wOpts{};
@@ -477,19 +509,7 @@ Expected<std::string> WorldSerializer::saveJson(
     EntityRemapContext localRemap;
     EntityRemapContext& remap = remapCtx != nullptr ? *remapCtx : localRemap;
 
-    std::vector<EntityId> entitiesToSave;
-    const uint32_t slotCount = world.entitySlotCount();
-    entitiesToSave.reserve(world.entityCount());
-    for (uint32_t idx = 0u; idx < slotCount; ++idx) {
-        const EntityId e = world.currentEntity(idx);
-        if (!e.isValid()) {
-            continue;
-        }
-        if (opts.entityFilter && !opts.entityFilter(e)) {
-            continue;
-        }
-        entitiesToSave.push_back(e);
-    }
+    const std::vector<EntityId> entitiesToSave = entitiesToSaveOf(world, opts);
     bindPersistentIds(world, entitiesToSave, remap);
 
     cykive::JsonWriteOptions jOpts{};

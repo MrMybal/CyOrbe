@@ -10,7 +10,7 @@ sourceRevision: 2
 
 ## Déclarer les accès {#access}
 
-`world.query<Read<A>, Write<B>>()` sélectionne les entités portant les deux composants. La fonction de rappel reçoit A en lecture seule et B en accès mutable. `With<T>` et `Without<T>` filtrent la présence ; `.without<Tag>()` ajoute une exclusion. Utilisez `each()` pour les lignes, `eachChunk()` pour les tableaux contigus ou `parallelEachChunk(jobSystem, callback)` pour répartir les chunks via un `IJobSystem`.
+`world.query<Read<A>, Write<B>>()` sélectionne les entités portant les deux composants. La fonction de rappel reçoit A en lecture seule et B en accès mutable. `With<T>` et `Without<T>` filtrent la présence ; une étiquette (type vide) n'a pas de données : filtrez-la avec `With<Tag>` (`Read<Tag>` et `Write<Tag>` ne compilent pas) ; `.without<Tag>()` ajoute une exclusion. Utilisez `each()` pour les lignes, `eachChunk()` pour les tableaux contigus ou `parallelEachChunk(jobSystem, callback)` pour répartir les chunks via un `IJobSystem`.
 
 ```cpp
 world.query<cyorbe::Write<cyorbe::LocalTransform>, cyorbe::Read<Velocity>>()
@@ -38,7 +38,7 @@ const auto count = world.query<cyorbe::Read<cyorbe::LocalTransform>,
     .sinceTick(lastTick).count();
 ```
 
-`Write<T>`, `getMut<T>`, `set<T>` et les ajouts marquent la colonne concernée. `Read<T>` et les accès constants ne la marquent pas. `Changed<T>` sélectionne un chunk entier si sa colonne a changé : `count` peut donc inclure des entités intactes du même chunk. Gardez des ticks distincts pour les consommateurs indépendants, comme les transferts ou les étapes de traitement.
+`Write<T>`, `getMut<T>`, `set<T>` et les ajouts marquent la colonne concernée. `Read<T>` et les accès constants ne la marquent pas. La propagation des transformations ne marque une colonne `WorldTransform` que là où une valeur a changé. `Changed<T>` sélectionne un chunk entier si sa colonne a changé : `count` peut donc inclure des entités intactes du même chunk. Gardez des ticks distincts pour les consommateurs indépendants, comme les transferts ou les étapes de traitement.
 
 ## Fonctions de rappel parallèles {#parallel}
 

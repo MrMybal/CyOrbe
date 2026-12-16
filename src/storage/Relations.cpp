@@ -117,7 +117,10 @@ bool RelationStore::remove(EntityId source, RelationId rel, EntityId target) {
     auto& targetsVec = fwdIt->second;
     const auto oldSize = targetsVec.size();
     targetsVec.erase(std::remove_if(targetsVec.begin(), targetsVec.end(),
-                                    [target](EntityId e) { return e.index() == target.index(); }),
+                                    // The whole identity, generation included: by index alone, a
+                                    // stale handle removed the relation of whichever entity took
+                                    // the slot since.
+                                    [target](EntityId e) { return e.identityKey() == target.identityKey(); }),
                      targetsVec.end());
     if (targetsVec.size() == oldSize) {
         return false;

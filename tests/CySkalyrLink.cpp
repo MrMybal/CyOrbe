@@ -38,12 +38,13 @@ void testLinkedVersions() {
     CHECK(cyskalyr::linkedVersion() == cyskalyr::kCySkalyrVersion);
     CHECK(cysokl::linkedVersion() == cysokl::kCySoklVersion);
     CHECK(cyskalyr::builtAgainstCySoklVersion() == cysokl::linkedVersion());
-    // At least the version CyOrbe is validated against, as find_package(CySkalyr 0.12.0) and
-    // find_dependency(CySokl 0.3.1) require. A later 0.x minor may change results:
+    // At least the version CyOrbe is validated against, as find_package(CySkalyr 0.12.1) and
+    // find_dependency(CySokl 0.4.0) require. A later 0.x minor may change results:
     // CyOrbe.FormatBytesRegression and the fingerprints catch it.
-    CHECK(cyskalyr::kCySkalyrVersion.major == 0 && cyskalyr::kCySkalyrVersion.minor >= 12);
-    CHECK(cysokl::kCySoklVersion.major == 0 &&
-          (cysokl::kCySoklVersion.minor > 3 || (cysokl::kCySoklVersion.minor == 3 && cysokl::kCySoklVersion.patch >= 1)));
+    CHECK(cyskalyr::kCySkalyrVersion.major == 0 &&
+          (cyskalyr::kCySkalyrVersion.minor > 12 ||
+           (cyskalyr::kCySkalyrVersion.minor == 12 && cyskalyr::kCySkalyrVersion.patch >= 1)));
+    CHECK(cysokl::kCySoklVersion.major == 0 && cysokl::kCySoklVersion.minor >= 4);
 }
 
 void testFloatEnvironment() {

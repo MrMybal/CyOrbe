@@ -12,7 +12,7 @@ sourceRevision: 3
 
 Utilisez un compilateur C++20 et CMake 3.24 ou ultérieur. Les presets `debug`, `release`, `asan` et `shared` utilisent Ninja et activent les tests, exemples et mesures. Sous Windows, utilisez un terminal développeur Visual Studio donnant accès à MSVC. Python est facultatif pour les scripts. La configuration par défaut ne télécharge aucune dépendance. Le suivi optionnel peut récupérer CyInsightLib.
 
-CyOrbe a besoin de deux bibliothèques Cyngine, à installer d'abord : **CySokl 0.3.1** (socle) et **CySkalyr 0.12.0** (maths). Installez chacune avec son propre `python scripts/build.py --install-prefix build/install` (ajoutez `--shared --install-prefix build/install-shared` pour la variante partagée). Ne compilez jamais le code qui utilise CyOrbe avec `-ffast-math`, `/fp:fast` ou `-march=native`.
+CyOrbe a besoin de deux bibliothèques Cyngine, à installer d'abord : **CySokl 0.4.0** (socle) et **CySkalyr 0.12.1** (maths). Installez chacune avec son propre `python scripts/build.py --install-prefix build/install` (ajoutez `--shared --install-prefix build/install-shared` pour la variante partagée). Ne compilez jamais le code qui utilise CyOrbe avec `-ffast-math`, `/fp:fast` ou `-march=native`.
 
 ## Compiler la bibliothèque {#standalone}
 

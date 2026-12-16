@@ -41,6 +41,8 @@ template <>
 struct ComponentTraits<PersistentId> {
     static constexpr std::string_view kCustomName = "cyorbe.PersistentId";
 };
+static_assert(componentIdOf<PersistentId>() == kPersistentIdComponentId,
+              "PrefabManager (CyOrbe::Core) names PersistentId by this id");
 
 /// Cross-entity / cross-sector entity reference resolved automatically during WorldSerializer save/load.
 struct EntityRef {
@@ -65,6 +67,8 @@ public:
 
     [[nodiscard]] uint64_t findPersistentId(EntityId entity) const noexcept;
     [[nodiscard]] EntityId findEntity(uint64_t persistentId) const noexcept;
+    /// Every entity bound here, sorted by index: after a load, the entities it made.
+    [[nodiscard]] std::vector<EntityId> boundEntities() const;
 
     /// Translates `ref.entity -> ref.persistentId` prior to serialization.
     void encodeRef(const World& world, EntityRef& ref);
@@ -394,6 +398,12 @@ struct WorldSaveOptions {
     bool deterministic{true};
     cykive::ICompressionCodec* compression{nullptr};
     std::function<bool(EntityId)> entityFilter{}; // Optional predicate (e.g. single sector or prefab subtree)
+    /// The entities to save, when the caller already knows them (a sector, a hierarchy). Not
+    /// empty: only these are looked at (dead ones and duplicates are skipped, the filter still
+    /// applies) and they are saved in EntityId::index() order. Empty: every entity of the world
+    /// is. Saving a sector of fifty entities with a filter alone went through every slot of the
+    /// world.
+    std::span<const EntityId> entities{};
 };
 
 struct WorldLoadOptions {

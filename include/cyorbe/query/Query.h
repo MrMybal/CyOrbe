@@ -220,6 +220,10 @@ template <typename Term>
                                   uint32_t chunkIdx, uint64_t tick) noexcept {
     using Traits = TermTraits<Term>;
     using Comp = typename Traits::Component;
+    // A tag has no column to hand out: Read<Tag> or Write<Tag> used to look for one, find none and
+    // index the chunk with UINT32_MAX. Filter on a tag with With<Tag>.
+    static_assert(!std::is_empty_v<Comp>,
+                  "a tag (empty type) has no data: use With<Tag> to filter on it, not Read<Tag> or Write<Tag>");
     const uint32_t col = arch.findDataColumn(registry.idOf<Comp>());
     if constexpr (Traits::isWrite) {
         arch.markColumnModified(chunkIdx, col, tick);

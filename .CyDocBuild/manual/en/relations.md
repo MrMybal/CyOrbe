@@ -38,10 +38,10 @@ The child's world translation is `(1000005, 2, 0)` cm with the default identity 
 
 ## Prefab inheritance {#prefabs}
 
-`world.createPrefab()` creates a prefab entity. Attach its components, then call `world.instantiatePrefab(prefab)` to clone the hierarchy and establish `InstanceOf` relations. Changes to prefab components propagate to live instances that have not overridden those components.
+`world.createPrefab()` creates a prefab entity. Attach its components, then call `world.instantiatePrefab(prefab)` to clone the hierarchy and establish `InstanceOf` relations. An instance never inherits the `PersistentId` of its prefab. Changes to prefab components propagate to live instances that have not overridden those components.
 
 Mutating an instance component marks a local component override. Use `world.isOverridden<T>(instance)` to inspect it and `world.revertOverride<T>(instance)` to restore inheritance. Core's in-memory overrides are component-level. Persistent field-level patches use the optional [PrefabAsset support](doc:persistence#prefab-assets).
 
 ## In-memory sectors {#sectors}
 
-`SectorManager` maps world positions to `cyskalyr::SectorCoord` values with `cyskalyr::sectorOf` (cubes of 65 536 cm, 655.36 m, by default; lower faces included). `syncEntitySectors(world)` updates `InSector` relations; `unloadSector(world, coord, destroyEntities)` removes a sector and optionally its entities. This Core functionality does not save or load files. See [asynchronous streaming](doc:persistence#streaming) for storage-backed sectors.
+`SectorManager` maps world positions to `cyskalyr::SectorCoord` values with `cyskalyr::sectorOf` (cubes of 65 536 cm, 655.36 m, by default; lower faces included). `syncEntitySectors(world)` updates `InSector` relations; `unloadSector(world, coord, destroyEntities)` removes a sector and optionally its hierarchies (`hierarchiesOfSector`: the entities without a parent filed there, with all their descendants). This Core functionality does not save or load files. See [asynchronous streaming](doc:persistence#streaming) for storage-backed sectors.

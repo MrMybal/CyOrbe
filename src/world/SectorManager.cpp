@@ -114,6 +114,36 @@ std::vector<EntityId> SectorManager::entitiesInSector(const World& world, cyskal
     return result;
 }
 
+std::vector<EntityId> SectorManager::hierarchiesOfSector(const World& world, cyskalyr::SectorCoord coord) const {
+    const EntityId sectorEnt = findSector(coord);
+    if (!sectorEnt.isValid() || !world.isAlive(sectorEnt)) {
+        return {};
+    }
+    std::vector<EntityId> result;
+    std::vector<EntityId> pending;
+    for (const EntityId member : world.relations().sources(kRelationInSector, sectorEnt)) {
+        const EntityId parent = world.parentOf(member);
+        if (parent.isValid() && world.isAlive(parent)) {
+            continue; // it goes with its root, from this sector or from another
+        }
+        // The root and everything under it. ChildOf gives one parent to a child: subtrees of two
+        // roots share nothing, and no entity is met twice.
+        pending.push_back(member);
+        while (!pending.empty()) {
+            const EntityId entity = pending.back();
+            pending.pop_back();
+            result.push_back(entity);
+            for (const EntityId child : world.childrenOf(entity)) {
+                pending.push_back(child);
+            }
+        }
+    }
+    std::sort(result.begin(), result.end(), [](EntityId a, EntityId b) {
+        return a.index() < b.index();
+    });
+    return result;
+}
+
 uint32_t SectorManager::unloadSector(World& world, cyskalyr::SectorCoord coord, bool destroyEntities) {
     CYORBE_TRACE_SCOPE("CyOrbe.Sectors.Unload");
     auto it = sectors_.find(coord);
@@ -121,30 +151,33 @@ uint32_t SectorManager::unloadSector(World& world, cyskalyr::SectorCoord coord, 
         return 0u;
     }
     const EntityId sectorEnt = it->second;
-    sectors_.erase(it);
-
     if (!world.isAlive(sectorEnt)) {
+        sectors_.erase(it);
         return 0u;
     }
+    // Before the sector is forgotten: the hierarchies are found through it.
+    const std::vector<EntityId> leaving = destroyEntities ? hierarchiesOfSector(world, coord) : std::vector<EntityId>{};
+    sectors_.erase(it);
 
+    uint32_t count = 0u;
+    if (destroyEntities) {
+        for (const EntityId e : leaving) {
+            // A child may already have gone with its parent.
+            if (world.isAlive(e)) {
+                world.destroyEntity(e);
+            }
+            ++count;
+        }
+    }
+    // What is still filed under the sector stays in the world, without a sector.
     auto members = world.relations().sources(kRelationInSector, sectorEnt);
     std::vector<EntityId> copy(members.begin(), members.end());
     std::sort(copy.begin(), copy.end(), [](EntityId a, EntityId b) {
         return a.index() < b.index();
     });
-
-    uint32_t count = 0u;
-    if (destroyEntities) {
-        for (EntityId e : copy) {
-            if (world.destroyEntity(e)) {
-                ++count;
-            }
-        }
-    } else {
-        for (EntityId e : copy) {
-            if (world.removeRelation<InSector>(e, sectorEnt)) {
-                ++count;
-            }
+    for (const EntityId e : copy) {
+        if (world.removeRelation<InSector>(e, sectorEnt) && !destroyEntities) {
+            ++count;
         }
     }
 

@@ -65,7 +65,8 @@ public:
     SectorStreamer(const SectorStreamer&) = delete;
     SectorStreamer& operator=(const SectorStreamer&) = delete;
 
-    /// Serializes all entities currently belonging to `coord` to the storage backend.
+    /// Serializes the hierarchies of `coord` (SectorManager::hierarchiesOfSector: its roots and all
+    /// their descendants) to the storage backend: what unloadSector() takes out of the world.
     [[nodiscard]] Status saveSector(
         const World& world,
         const SectorManager& sectors,
@@ -86,10 +87,21 @@ public:
 
     [[nodiscard]] bool isLoadPending(cyskalyr::SectorCoord coord) const;
     [[nodiscard]] bool isSectorReady(cyskalyr::SectorCoord coord) const;
+    /// True when at least one load is over and waits for mergeReadySectors().
+    [[nodiscard]] bool hasReadySector() const;
     void waitAll();
 
     /// Merges all ready StagingWorlds into `targetWorld` in canonical cyskalyr::SectorCoord order.
     /// Returns total entities merged into `targetWorld`.
+    /// Every ready sector is merged even when one of them cannot be (its file is missing or
+    /// damaged): the others used to be dropped, their load request gone. The error of the first
+    /// sector that failed is returned once the others are in the world.
+    /// The EntityRef fields of the merged components are resolved once the whole batch is in the
+    /// world, from their persistent id: with `globalRemap`, to any entity it knows (bind the live
+    /// entities in it first for references that leave the batch); without, to the entities of the
+    /// batch only, and a reference that leaves it is left null with its persistent id -- it used
+    /// to keep the index the entity had in the staging world, which names another entity, or
+    /// none, in the target world.
     [[nodiscard]] Expected<uint32_t> mergeReadySectors(
         World& targetWorld,
         SectorManager& sectors,
@@ -115,7 +127,8 @@ private:
         StagedSector& staged,
         World& targetWorld,
         SectorManager& sectors,
-        EntityRemapContext* globalRemap);
+        EntityRemapContext& remap,
+        std::vector<EntityId>& mergedEntities);
 
     const PersistenceRegistry* registry_{nullptr};
     ISectorStorageBackend* backend_{nullptr};

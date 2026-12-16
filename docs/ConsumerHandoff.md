@@ -2,7 +2,7 @@
 
 ## 1. Status
 
-- **Version**: `0.3.2` — built on CySkalyr 0.12.0 and CySokl 0.3.1 (see [VERSION.md](../VERSION.md) for what changed since 0.1.0)
+- **Version**: `0.4.0` — built on CySkalyr 0.12.1 and CySokl 0.4.0 (see [VERSION.md](../VERSION.md) for what changed since 0.1.0)
 - **Exported Targets**:
   - `CyOrbe::Core` — C++20 static library (`cyorbe_core.lib`); links `CySkalyr::CySkalyr` publicly (which brings `CySokl::CySokl`, C++20 and `-ffp-contract=off` for GCC / Clang)
   - `CyOrbe::CAbi` — pure C99/C11 ABI static library (`cyorbe_cabi.lib`)
@@ -11,7 +11,7 @@
 
 ## 2. Consuming via CMake (`find_package`)
 
-Build and install CyOrbe (Release, with `CyKive`); the script builds CySokl 0.3.1, CySkalyr 0.12.0 and CyKive 0.5.0 from the latest commit of the sibling checkouts into `build/deps/windows-release/prefix` (`linux-release` on Linux), which your consumer also puts on `CMAKE_PREFIX_PATH` (or use their own installed packages, of the same versions):
+Build and install CyOrbe (Release, with `CyKive`); the script builds CySokl 0.4.0, CySkalyr 0.12.1 and CyKive 0.5.0 from the latest commit of the sibling checkouts into `build/deps/windows-release/prefix` (`linux-release` on Linux), which your consumer also puts on `CMAKE_PREFIX_PATH` (or use their own installed packages, of the same versions):
 
 ```bash
 python scripts/build.py --preset release --install --install-prefix build/install   # builds ../CySokl, ../CySkalyr, ../CyKive from their latest commit
@@ -20,7 +20,7 @@ python scripts/build.py --preset release --install --install-prefix build/instal
 In your consumer `CMakeLists.txt`:
 
 ```cmake
-find_package(CyOrbe 0.3 CONFIG REQUIRED)   # finds CySkalyr 0.12.0 and CySokl 0.3.1 itself
+find_package(CyOrbe 0.4 CONFIG REQUIRED)   # finds CySkalyr 0.12.1 and CySokl 0.4.0 itself
 
 # C++20 engine pillars (Cyveyl, Cyphys, CyDSP, CyGameSDK)
 target_link_libraries(MyEngineModule PRIVATE CyOrbe::Core)

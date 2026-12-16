@@ -30,18 +30,18 @@ Check each status/result before using its value. `WorldLoadOptions::clearWorldBe
 
 ## Prefab assets {#prefab-assets}
 
-`PrefabAsset` support saves and loads prefab assets. `saveInstanceOverrides` and `instantiateWithOverrides` use CyKive delta patches for field-level persistent overrides. Fields without an override can inherit upgraded prefab values. Register the corresponding schemas on both save and load paths.
+`PrefabAsset` support saves and loads prefab assets; the loaded root is the entity whose parent was not loaded with it. `saveInstanceOverrides` and `instantiateWithOverrides` use CyKive delta patches for field-level persistent overrides. Fields without an override can inherit upgraded prefab values. Register the corresponding schemas on both save and load paths.
 
 ## Load sectors asynchronously {#streaming}
 
 Construct `SectorStreamer` with a registry and an `ISectorStorageBackend`. `DiskSectorStorage` uses files; `MemorySectorStorage` stores sector blobs in memory. Keep both dependencies alive while the streamer is active.
 
-1. Use `saveSector` for the entities assigned to a sector.
+1. Use `saveSector` to write a sector: its root entities and all their descendants, wherever those are filed. A disk file is replaced in one step.
 2. Call `requestLoadSector(coord)` to deserialize into an isolated staging world.
 3. Poll `isSectorReady`, or use `waitAll()` when blocking is appropriate.
-4. Call `mergeReadySectors(targetWorld, sectors, remap)` at a safe point on the world-owning thread and check the result.
+4. Call `mergeReadySectors(targetWorld, sectors, remap)` at a safe point on the world-owning thread and check the result. Every ready sector is merged; an error names the first sector that failed.
 
-Use a shared remapping context when cross-sector references need to resolve together. Merge time depends on workload and hardware; asynchronous parsing does not remove the live-world merge cost.
+References between the entities of one merged batch resolve on their own; pass a shared remapping context, with the live entities bound in it, when references leave the batch. Merge time depends on workload and hardware; asynchronous parsing does not remove the live-world merge cost.
 
 ## Replication and rollback {#replication}
 

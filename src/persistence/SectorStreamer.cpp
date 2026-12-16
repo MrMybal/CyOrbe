@@ -27,16 +27,32 @@ Status DiskSectorStorage::writeSector(cyskalyr::SectorCoord coord, std::span<con
     if (ec) {
         return Status::error(StatusCode::InternalError, "Failed to create sector directory: " + ec.message());
     }
+    // Written beside the file, then put in its place. The file itself used to be opened with trunc:
+    // a write that failed or a process that stopped left a partial sector where the last good one
+    // had been. The stream is closed before it is asked how it went, since the last bytes only
+    // leave for the disk then.
     const auto path = sectorFilePath(coord);
-    std::ofstream ofs(path, std::ios::binary | std::ios::trunc);
-    if (!ofs.is_open()) {
-        return Status::error(StatusCode::InternalError, "Failed to open sector file for writing");
+    auto temporary = path;
+    temporary += ".tmp";
+    {
+        std::ofstream ofs(temporary, std::ios::binary | std::ios::trunc);
+        if (!ofs.is_open()) {
+            return Status::error(StatusCode::InternalError, "Failed to open sector file for writing");
+        }
+        if (!data.empty()) {
+            ofs.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
+        }
+        ofs.close();
+        if (ofs.fail()) {
+            std::filesystem::remove(temporary, ec);
+            return Status::error(StatusCode::InternalError, "I/O error writing sector file");
+        }
     }
-    if (!data.empty()) {
-        ofs.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
-    }
-    if (!ofs.good()) {
-        return Status::error(StatusCode::InternalError, "I/O error writing sector file");
+    std::filesystem::rename(temporary, path, ec); // replaces the file in one step
+    if (ec) {
+        const std::string reason = ec.message();
+        std::filesystem::remove(temporary, ec);
+        return Status::error(StatusCode::InternalError, "Failed to put the sector file in place: " + reason);
     }
     return Status::success();
 }
@@ -116,19 +132,18 @@ Status SectorStreamer::saveSector(
     cyskalyr::SectorCoord coord,
     EntityRemapContext* globalRemap) {
     CYORBE_TRACE_SCOPE("CyOrbe.Streaming.Save");
-    const auto members = sectors.entitiesInSector(world, coord);
-    std::unordered_set<uint32_t> memberSet;
-    memberSet.reserve(members.size());
-    for (EntityId e : members) {
-        memberSet.insert(e.index());
-    }
+    // The hierarchies of the sector (what unloadSector() destroys), handed to the serializer as a
+    // list: the filter it used to be given made it look at every slot of the world.
+    const std::vector<EntityId> members = sectors.hierarchiesOfSector(world, coord);
 
     WorldSaveOptions opts{};
     opts.deterministic = true;
     opts.embedSchema = false; // Fast compact sector chunks
-    opts.entityFilter = [&memberSet](EntityId e) {
-        return memberSet.find(e.index()) != memberSet.end();
-    };
+    if (members.empty()) {
+        opts.entityFilter = [](EntityId) { return false; }; // an empty list means the whole world
+    } else {
+        opts.entities = members;
+    }
 
     WorldSerializer serializer(*registry_);
     auto bytesRes = serializer.saveBinary(world, opts, globalRemap);
@@ -221,11 +236,22 @@ void SectorStreamer::waitAll() {
     loaders_.clear(); // joins CyOrbe's own loading threads, whose loads are done
 }
 
+bool SectorStreamer::hasReadySector() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (const auto& [coord, fut] : inFlight_) {
+        if (fut.valid() && fut.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            return true;
+        }
+    }
+    return false;
+}
+
 Expected<uint32_t> SectorStreamer::mergeSingleSector(
     StagedSector& staged,
     World& targetWorld,
     SectorManager& sectors,
-    EntityRemapContext* globalRemap) {
+    EntityRemapContext& remap,
+    std::vector<EntityId>& mergedEntities) {
     if (!staged.status.ok()) {
         return staged.status;
     }
@@ -261,13 +287,13 @@ Expected<uint32_t> SectorStreamer::mergeSingleSector(
         EntityId dummyReplaced = EntityId::null();
         targetWorld.relations().add(dstEnt, kRelationInSector, liveSectorEntity, dummyReplaced);
 
-        // Preserve persistentId binding in globalRemap for cross-sector references
-        if (globalRemap != nullptr) {
-            const uint64_t pid = staged.stagingRemap.findPersistentId(srcEnt);
-            if (pid != 0ULL) {
-                globalRemap->bind(dstEnt, pid);
-            }
+        // The persistent id names the entity of the target world from now on: what the references
+        // of the batch are resolved with (mergeReadySectors).
+        const uint64_t pid = staged.stagingRemap.findPersistentId(srcEnt);
+        if (pid != 0ULL) {
+            remap.bind(dstEnt, pid);
         }
+        mergedEntities.push_back(dstEnt);
     }
 
     // Pass 2: transfer intra-sector relations (ChildOf, InstanceOf, custom)
@@ -279,25 +305,6 @@ Expected<uint32_t> SectorStreamer::mergeSingleSector(
             }
             if (auto it = stagingToLive.find(p.target.index()); it != stagingToLive.end()) {
                 targetWorld.addRelation(dstEnt, p.relation, it->second);
-            }
-        }
-    }
-
-    // Pass 3: resolve cross-sector EntityRef fields via globalRemap if provided
-    if (globalRemap != nullptr) {
-        for (const auto& [srcEnt, dstEnt] : mergedPairs) {
-            const EntityLocation dstLoc = targetWorld.entityLocation(dstEnt);
-            if (!dstLoc.isValid()) {
-                continue;
-            }
-            for (ComponentId cid : dstLoc.archetype->signature().ids) {
-                if (isPairComponentId(cid)) {
-                    continue;
-                }
-                if (const ComponentCodec* codec = registry_->findById(cid);
-                    codec != nullptr && codec->remapAfterLoad) {
-                    codec->remapAfterLoad(targetWorld, dstEnt, *globalRemap);
-                }
             }
         }
     }
@@ -331,16 +338,49 @@ Expected<uint32_t> SectorStreamer::mergeReadySectors(
         }
     }
 
+    // Without a caller's table, one for the batch: the references between its entities are still
+    // repaired (see the header).
+    EntityRemapContext batchRemap;
+    EntityRemapContext& remap = globalRemap != nullptr ? *globalRemap : batchRemap;
+    std::vector<EntityId> mergedEntities;
+
     uint32_t totalMerged = 0u;
+    Status firstError = Status::success();
     for (auto& staged : readySectors) {
-        auto res = mergeSingleSector(staged, targetWorld, sectors, globalRemap);
+        auto res = mergeSingleSector(staged, targetWorld, sectors, remap, mergedEntities);
         if (!res) {
+            // The sectors after this one were taken out of the queue with it: they are merged all
+            // the same, and the error is returned at the end.
             CYORBE_TRACE_LOG(Error, "CyOrbe.Streaming", "Staged sector merge failed");
-            return res.status();
+            if (firstError.ok()) {
+                firstError = res.status();
+            }
+            continue;
         }
         totalMerged += res.value();
     }
+
+    // Pass 3: the EntityRef fields, once every sector of the batch is in the world: a reference to
+    // an entity of a sector merged after its own resolves too.
+    for (const EntityId dstEnt : mergedEntities) {
+        const EntityLocation dstLoc = targetWorld.entityLocation(dstEnt);
+        if (!dstLoc.isValid()) {
+            continue;
+        }
+        for (ComponentId cid : dstLoc.archetype->signature().ids) {
+            if (isPairComponentId(cid)) {
+                continue;
+            }
+            if (const ComponentCodec* codec = registry_->findById(cid);
+                codec != nullptr && codec->remapAfterLoad) {
+                codec->remapAfterLoad(targetWorld, dstEnt, remap);
+            }
+        }
+    }
     CYORBE_TRACE_VALUE(trace::MergedEntities, totalMerged);
+    if (!firstError.ok()) {
+        return firstError;
+    }
     return totalMerged;
 }
 

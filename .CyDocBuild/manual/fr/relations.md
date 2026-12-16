@@ -38,10 +38,10 @@ La translation mondiale de l'enfant vaut `(1000005, 2, 0)` cm avec la rotation e
 
 ## Héritage des prefabs {#prefabs}
 
-`world.createPrefab()` crée une entité prefab. Associez ses composants, puis appelez `world.instantiatePrefab(prefab)` pour cloner sa hiérarchie et établir les relations `InstanceOf`. Les changements des composants du prefab se propagent aux instances vivantes qui n'ont pas surchargé ces composants.
+`world.createPrefab()` crée une entité prefab. Associez ses composants, puis appelez `world.instantiatePrefab(prefab)` pour cloner sa hiérarchie et établir les relations `InstanceOf`. Une instance n'hérite jamais de la `PersistentId` de son prefab. Les changements des composants du prefab se propagent aux instances vivantes qui n'ont pas surchargé ces composants.
 
 Modifier un composant d'instance marque une surcharge locale du composant. Utilisez `world.isOverridden<T>(instance)` pour l'inspecter et `world.revertOverride<T>(instance)` pour rétablir l'héritage. Les surcharges en mémoire de Core portent sur le composant entier. Les correctifs persistants par champ utilisent la [gestion PrefabAsset](doc:persistence#prefab-assets) optionnelle.
 
 ## Secteurs en mémoire {#sectors}
 
-`SectorManager` convertit les positions mondiales en `cyskalyr::SectorCoord` avec `cyskalyr::sectorOf` (cubes de 65 536 cm, soit 655,36 m, par défaut ; faces inférieures incluses). `syncEntitySectors(world)` actualise les relations `InSector` ; `unloadSector(world, coord, destroyEntities)` retire un secteur et éventuellement ses entités. Cette fonction de Core ne lit ni n'écrit de fichiers. Consultez le [streaming asynchrone](doc:persistence#streaming) pour les secteurs associés à un stockage.
+`SectorManager` convertit les positions mondiales en `cyskalyr::SectorCoord` avec `cyskalyr::sectorOf` (cubes de 65 536 cm, soit 655,36 m, par défaut ; faces inférieures incluses). `syncEntitySectors(world)` actualise les relations `InSector` ; `unloadSector(world, coord, destroyEntities)` retire un secteur et éventuellement ses hiérarchies (`hierarchiesOfSector` : les entités sans parent qui y sont classées, avec tous leurs descendants). Cette fonction de Core ne lit ni n'écrit de fichiers. Consultez le [streaming asynchrone](doc:persistence#streaming) pour les secteurs associés à un stockage.

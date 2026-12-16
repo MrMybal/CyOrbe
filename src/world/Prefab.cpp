@@ -23,6 +23,11 @@ void PrefabManager::copyComponentFromPrefab(World& world, EntityId prefab, Entit
     if (compId == prefabTagId || isPairComponentId(compId)) {
         return;
     }
+    // The persistent id is who the prefab is. Copied, every instance carried the id of its prefab:
+    // two entities under one id in a save, and only one of them found again by it.
+    if (compId == kPersistentIdComponentId) {
+        return;
+    }
     const TypeInfo* info = world.registry().find(compId);
     if (info == nullptr) {
         return;
@@ -61,6 +66,11 @@ EntityId PrefabManager::instantiate(World& world, EntityId prefab) {
             copyComponentFromPrefab(world, prefab, instance, cid);
         }
         world.addRelation<InstanceOf>(instance, prefab);
+    }
+    // A prefab that is saved under an id gives instances that are too, each under an id of its own:
+    // 0 here (PersistentId's default), which the host (or the next save) replaces by a new one.
+    if (world.hasRaw(prefab, kPersistentIdComponentId)) {
+        world.addRaw(instance, kPersistentIdComponentId);
     }
 
     // Recursively instantiate prefab children

@@ -10,7 +10,7 @@ revision: 2
 
 ## Declare access {#access}
 
-`world.query<Read<A>, Write<B>>()` selects entities with both components. The callback receives read-only A and mutable B data. `With<T>` and `Without<T>` constrain membership; `.without<Tag>()` adds an exclusion. Use `each()` for rows, `eachChunk()` for contiguous arrays, or `parallelEachChunk(jobSystem, callback)` to dispatch chunks through an `IJobSystem`.
+`world.query<Read<A>, Write<B>>()` selects entities with both components. The callback receives read-only A and mutable B data. `With<T>` and `Without<T>` constrain membership; a tag (empty type) has no data, so filter on it with `With<Tag>` (`Read<Tag>` and `Write<Tag>` do not compile); `.without<Tag>()` adds an exclusion. Use `each()` for rows, `eachChunk()` for contiguous arrays, or `parallelEachChunk(jobSystem, callback)` to dispatch chunks through an `IJobSystem`.
 
 ```cpp
 world.query<cyorbe::Write<cyorbe::LocalTransform>, cyorbe::Read<Velocity>>()
@@ -38,7 +38,7 @@ const auto count = world.query<cyorbe::Read<cyorbe::LocalTransform>,
     .sinceTick(lastTick).count();
 ```
 
-`Write<T>`, `getMut<T>`, `set<T>` and additions stamp the relevant column. `Read<T>` and const access do not. `Changed<T>` selects a whole chunk if its column changed, so `count` may include untouched entities in the same chunk. Keep separate consumer ticks for independent uploads or processing stages.
+`Write<T>`, `getMut<T>`, `set<T>` and additions stamp the relevant column. `Read<T>` and const access do not. Transform propagation stamps a `WorldTransform` column only where a value changed. `Changed<T>` selects a whole chunk if its column changed, so `count` may include untouched entities in the same chunk. Keep separate consumer ticks for independent uploads or processing stages.
 
 ## Parallel callbacks {#parallel}
 

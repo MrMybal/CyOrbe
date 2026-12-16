@@ -486,6 +486,11 @@ bool World::addRelation(EntityId source, RelationId rel, EntityId target) {
 }
 
 bool World::removeRelation(EntityId source, RelationId rel, EntityId target) {
+    // A handle that outlived its entity (a command replayed late) names nothing. The store is
+    // keyed by index: without this, it removed the relation of the entity that took the slot since.
+    if (!entities_.isAlive(source) || !entities_.isAlive(target)) {
+        return false;
+    }
     if (!relations_.remove(source, rel, target)) {
         return false;
     }

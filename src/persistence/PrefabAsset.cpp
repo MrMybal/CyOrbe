@@ -111,12 +111,40 @@ Expected<EntityId> PrefabAsset::loadPrefabBinary(
         return st;
     }
 
-    // Root prefab is the loaded entity with PersistentId == 1 (first in document order) or IsPrefab without parent
-    EntityId root = remap.findEntity(1ULL);
-    if (root.isValid() && world.isAlive(root)) {
+    // The root is the one loaded entity whose parent was not loaded with it. It used to be the
+    // entity of persistent id 1: a prefab whose root carries another id (any entity that has a
+    // PersistentId component) was loaded and then refused, its entities left in the world, and a
+    // child that carried 1 was returned as the root.
+    const std::vector<EntityId> loaded = remap.boundEntities();
+    std::unordered_set<uint32_t> loadedIndices;
+    loadedIndices.reserve(loaded.size());
+    for (const EntityId entity : loaded) {
+        loadedIndices.insert(entity.index());
+    }
+    EntityId root = EntityId::null();
+    uint32_t roots = 0u;
+    for (const EntityId entity : loaded) {
+        if (!world.isAlive(entity)) {
+            continue;
+        }
+        const EntityId parent = world.parentOf(entity);
+        if (!parent.isValid() || loadedIndices.find(parent.index()) == loadedIndices.end()) {
+            if (roots++ == 0u) {
+                root = entity;
+            }
+        }
+    }
+    if (roots == 1u) {
         return root;
     }
-    return Status::error(StatusCode::NotFound, "Loaded Prefab asset contained no root entity");
+    // Not a prefab asset: nothing of it stays in the world.
+    for (const EntityId entity : loaded) {
+        if (world.isAlive(entity)) {
+            world.destroyEntity(entity);
+        }
+    }
+    return Status::error(StatusCode::NotFound, roots == 0u ? "Loaded Prefab asset contained no root entity"
+                                                           : "Loaded Prefab asset contained several root entities");
 }
 
 Expected<std::vector<uint8_t>> PrefabAsset::saveInstanceOverrides(

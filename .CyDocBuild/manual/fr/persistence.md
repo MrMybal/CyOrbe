@@ -30,18 +30,18 @@ Vérifiez chaque statut ou résultat avant d'utiliser sa valeur. `WorldLoadOptio
 
 ## Ressources de prefabs {#prefab-assets}
 
-La gestion `PrefabAsset` sauvegarde et charge les ressources de prefabs. `saveInstanceOverrides` et `instantiateWithOverrides` utilisent les correctifs différentiels de CyKive pour les surcharges persistantes par champ. Les champs non surchargés peuvent hériter des valeurs d'un prefab mis à jour. Enregistrez les schémas correspondants à la sauvegarde comme au chargement.
+La gestion `PrefabAsset` sauvegarde et charge les ressources de prefabs ; la racine chargée est l'entité dont le parent n'a pas été chargé avec elle. `saveInstanceOverrides` et `instantiateWithOverrides` utilisent les correctifs différentiels de CyKive pour les surcharges persistantes par champ. Les champs non surchargés peuvent hériter des valeurs d'un prefab mis à jour. Enregistrez les schémas correspondants à la sauvegarde comme au chargement.
 
 ## Charger les secteurs de façon asynchrone {#streaming}
 
 Construisez `SectorStreamer` avec un registre et un `ISectorStorageBackend`. `DiskSectorStorage` utilise des fichiers ; `MemorySectorStorage` conserve les blocs en mémoire. Gardez les deux dépendances vivantes pendant l'activité du streamer.
 
-1. Utilisez `saveSector` pour les entités affectées au secteur.
+1. Utilisez `saveSector` pour écrire un secteur : ses entités racines et tous leurs descendants, où qu'ils soient classés. Un fichier sur disque est remplacé en une fois.
 2. Appelez `requestLoadSector(coord)` pour désérialiser dans un monde intermédiaire isolé.
 3. Interrogez `isSectorReady`, ou utilisez `waitAll()` lorsqu'un blocage convient.
-4. Appelez `mergeReadySectors(targetWorld, sectors, remap)` à un point sûr sur le thread propriétaire du monde et vérifiez le résultat.
+4. Appelez `mergeReadySectors(targetWorld, sectors, remap)` à un point sûr sur le thread propriétaire du monde et vérifiez le résultat. Tous les secteurs prêts sont fusionnés ; une erreur désigne le premier secteur en échec.
 
-Utilisez un contexte de remappage partagé pour résoudre ensemble les références entre secteurs. Le coût de fusion dépend de la charge et du matériel ; l'analyse asynchrone ne supprime pas le coût d'insertion dans le monde actif.
+Les références entre entités d'un même lot fusionné se résolvent seules ; passez un contexte de remappage partagé, où les entités vivantes sont liées, quand des références sortent du lot. Le coût de fusion dépend de la charge et du matériel ; l'analyse asynchrone ne supprime pas le coût d'insertion dans le monde actif.
 
 ## Réplication et rollback {#replication}
 

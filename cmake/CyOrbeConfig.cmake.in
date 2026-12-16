@@ -7,7 +7,7 @@ set(CYORBE_HAS_CYKIVE @CYORBE_WITH_CYKIVE@)
 set(CYORBE_HAS_TRACE @CYORBE_TRACE@)
 
 # CyOrbe::Core links CySkalyr::CySkalyr (which finds CySokl itself).
-find_dependency(CySkalyr 0.12.0 CONFIG)
+find_dependency(CySkalyr 0.12.1 CONFIG)
 
 if(CYORBE_HAS_TRACE)
     find_dependency(CyInsightLib 0.1.1 CONFIG)

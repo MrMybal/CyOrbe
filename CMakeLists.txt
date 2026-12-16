@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(CyOrbe
-    VERSION 0.3.2
+    VERSION 0.4.0
     DESCRIPTION "Data-oriented C++20 Entity Component System and World Manager for Cyngine"
     LANGUAGES CXX C
 )
@@ -64,11 +64,11 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
 endif()
 
 # ------------------------------------------------------------------------------
-# CySkalyr: the shared maths library of Cyngine (brings CySokl 0.3.1 through find_dependency).
+# CySkalyr: the shared maths library of Cyngine (brings CySokl 0.4.0 through find_dependency).
 # CySkalyr::CySkalyr propagates C++20, CySokl::CySokl and -ffp-contract=off (GCC / Clang).
 # Static or shared is decided by the package found (scripts/deps.py picks it per preset).
 # ------------------------------------------------------------------------------
-find_package(CySkalyr 0.12.0 CONFIG REQUIRED)
+find_package(CySkalyr 0.12.1 CONFIG REQUIRED)
 
 # ------------------------------------------------------------------------------
 # Detect optional CyKive early so compiler options stay 100% consistent across all targets.
@@ -427,6 +427,28 @@ if(CYORBE_BUILD_TESTS)
     cyorbe_apply_compile_options(CyOrbeShutdownAllocationTests)
     add_test(NAME CyOrbe.ShutdownAllocationRegression COMMAND CyOrbeShutdownAllocationTests)
 
+    # A tag has no column: With<Tag> runs (the control), Read<Tag> and Write<Tag> must not compile.
+    # The two refused variants are left out of the build; their tests build them and pass only
+    # when the build stops on the static_assert of cyorbe/query/Query.h (its message, not any error).
+    add_executable(CyOrbeTagColumnAccessTests tests/TagColumnAccess.cpp)
+    target_link_libraries(CyOrbeTagColumnAccessTests PRIVATE CyOrbe::Core)
+    cyorbe_apply_compile_options(CyOrbeTagColumnAccessTests)
+    add_test(NAME CyOrbe.TagColumnAccess COMMAND CyOrbeTagColumnAccessTests)
+    foreach(_cyorbe_access IN ITEMS Read Write)
+        string(TOUPPER "${_cyorbe_access}" _cyorbe_access_upper)
+        set(_cyorbe_rejected CyOrbeTagColumn${_cyorbe_access}Rejected)
+        add_executable(${_cyorbe_rejected} EXCLUDE_FROM_ALL tests/TagColumnAccess.cpp)
+        target_link_libraries(${_cyorbe_rejected} PRIVATE CyOrbe::Core)
+        cyorbe_apply_compile_options(${_cyorbe_rejected})
+        target_compile_definitions(${_cyorbe_rejected} PRIVATE CYORBE_EXPECT_TAG_${_cyorbe_access_upper}=1)
+        add_test(NAME CyOrbe.TagColumn${_cyorbe_access}Rejected
+                 COMMAND "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}" --target ${_cyorbe_rejected} --config $<CONFIG>)
+        set_tests_properties(CyOrbe.TagColumn${_cyorbe_access}Rejected PROPERTIES
+            PASS_REGULAR_EXPRESSION "a tag \\(empty type\\) has no data"
+            RUN_SERIAL TRUE
+            TIMEOUT 300)
+    endforeach()
+
     if(CYORBE_BUILD_CABI)
         add_executable(CyOrbeCAbiTests tests/CAbiRegression.c)
         target_link_libraries(CyOrbeCAbiTests PRIVATE CyOrbe::CAbi)
@@ -515,7 +537,7 @@ endif()
 foreach(_cyorbe_exe IN ITEMS
         CyOrbeTracingTests CyOrbeExampleTrace
         CyOrbeContractsTests CyOrbeArchetypeQueryTests CyOrbeRelationsPrefabTests
-        CyOrbeSchedulerDeterminismTests CyOrbeCySkalyrLinkTests CyOrbeShutdownAllocationTests CyOrbeCAbiTests CyOrbeCyKivePersistenceTests
+        CyOrbeSchedulerDeterminismTests CyOrbeCySkalyrLinkTests CyOrbeShutdownAllocationTests CyOrbeTagColumnAccessTests CyOrbeCAbiTests CyOrbeCyKivePersistenceTests
         CyOrbeFormatVersionTests CyOrbeFormatBytesTests
         CyOrbeMeasurements CyOrbeExampleBasic CyOrbeExampleScheduler CyOrbeExamplePrefabs CyOrbeExampleCAbi)
     if(TARGET ${_cyorbe_exe})

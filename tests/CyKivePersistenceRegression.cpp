@@ -639,6 +639,279 @@ void testSectorLoadRunnerAndManagerRebuild() {
     std::filesystem::remove_all(tempDir, ec);
 }
 
+// A hierarchy leaves with its root, a damaged sector does not take the others with it,
+// references are repaired without a caller's table, and a sector file is replaced in one step.
+void testSectorHierarchiesBatchesAndReferences() {
+    cyorbe::PersistenceRegistry reg;
+    registerCommonTypes(reg);
+    const cyskalyr::SectorCoord secA{0, 0, 0};
+    const cyskalyr::SectorCoord secB{1, 0, 0};
+    const cyskalyr::SectorCoord secC{2, 0, 0};
+    const auto named = [](cyorbe::World& world, const char* name) {
+        cyorbe::EntityId found = cyorbe::EntityId::null();
+        world.query<cyorbe::Read<ShipStats>>().each([&](cyorbe::EntityId e, const ShipStats& stats) {
+            if (stats.name == name) {
+                found = e;
+            }
+        });
+        return found;
+    };
+
+    // --- the child of a parent of A, filed under B, leaves and comes back with A ---
+    {
+        cyorbe::MemorySectorStorage storage;
+        cyorbe::SectorStreamer streamer(reg, storage);
+        cyorbe::World world;
+        cyorbe::SectorManager sectors(1000.0);
+
+        auto truck = world.createEntity();
+        world.add<ShipStats>(truck, ShipStats{"Truck", 1, 1, 1.0f, {}});
+        CHECK(sectors.assignEntity(world, truck, secA));
+        auto trailer = world.createEntity();
+        world.add<ShipStats>(trailer, ShipStats{"Trailer", 2, 2, 2.0f, {}});
+        // It points at the truck (same hierarchy) and at the rock (another sector).
+        auto rock = world.createEntity();
+        world.add<cyorbe::PersistentId>(rock, 900ULL);
+        world.add<ShipStats>(rock, ShipStats{"Rock", 3, 3, 3.0f, {}});
+        CHECK(sectors.assignEntity(world, rock, secB));
+        world.add<TargetLink>(trailer, TargetLink{cyorbe::EntityRef{truck, 0ULL}, "pulled_by"});
+        CHECK(world.addRelation<cyorbe::ChildOf>(trailer, truck));
+        CHECK(sectors.assignEntity(world, trailer, secB));
+        auto wheel = world.createEntity(); // filed under A, but its root (the rock) is of B
+        world.add<ShipStats>(wheel, ShipStats{"Wheel", 4, 4, 4.0f, {}});
+        world.add<TargetLink>(wheel, TargetLink{cyorbe::EntityRef{rock, 0ULL}, "leans_on"});
+        CHECK(world.addRelation<cyorbe::ChildOf>(wheel, rock));
+        CHECK(sectors.assignEntity(world, wheel, secA));
+
+        CHECK(sectors.hierarchiesOfSector(world, secA).size() == 2u); // truck + trailer
+        CHECK(sectors.hierarchiesOfSector(world, secB).size() == 2u); // rock + wheel
+
+        const auto unloaded = streamer.unloadSector(world, sectors, secA, true);
+        CHECK(unloaded.ok() && unloaded.value() == 2u);
+        CHECK(!world.isAlive(truck) && !world.isAlive(trailer));
+        CHECK(world.isAlive(rock) && world.isAlive(wheel)); // B stays whole
+        CHECK(world.parentOf(wheel) == rock);
+        CHECK(!world.sectorOf(wheel).isValid()); // its sector went; the next sync files it again
+
+        streamer.requestLoadSector(secA);
+        streamer.waitAll(); // the loads run on threads of CyOrbe (no runner)
+        const auto merged = streamer.mergeReadySectors(world, sectors); // no table
+        CHECK(merged.ok() && merged.value() == 2u);
+        const auto liveTruck = named(world, "Truck");
+        const auto liveTrailer = named(world, "Trailer");
+        CHECK(liveTruck.isValid() && liveTrailer.isValid());
+        CHECK(world.parentOf(liveTrailer) == liveTruck);
+        // The reference inside the batch is repaired, whatever slots the entities got.
+        CHECK(world.get<TargetLink>(liveTrailer)->target.entity == liveTruck);
+
+        // B leaves and comes back: the wheel pointed at the rock, saved with it.
+        CHECK(streamer.unloadSector(world, sectors, secB, true).ok());
+        CHECK(!world.isAlive(rock) && !world.isAlive(wheel));
+        // Slots are taken in between: the indices of the staging world name other entities here.
+        for (int i = 0; i < 5; ++i) {
+            world.add<ShipStats>(world.createEntity(), ShipStats{"Filler", 0, 0, 0.0f, {}});
+        }
+        streamer.requestLoadSector(secB);
+        streamer.waitAll(); // the loads run on threads of CyOrbe (no runner)
+        CHECK(streamer.mergeReadySectors(world, sectors).ok());
+        const auto liveRock = named(world, "Rock");
+        const auto liveWheel = named(world, "Wheel");
+        CHECK(liveRock.isValid() && liveWheel.isValid());
+        CHECK(world.get<TargetLink>(liveWheel)->target.entity == liveRock);
+        CHECK(world.get<ShipStats>(world.get<TargetLink>(liveWheel)->target.entity)->name == "Rock");
+    }
+
+    // --- a reference that leaves the batch is left null, never on another entity ---
+    {
+        cyorbe::MemorySectorStorage storage;
+        cyorbe::SectorStreamer streamer(reg, storage);
+        cyorbe::World world;
+        cyorbe::SectorManager sectors(1000.0);
+        auto base = world.createEntity();
+        world.add<cyorbe::PersistentId>(base, 700ULL);
+        world.add<ShipStats>(base, ShipStats{"Base", 1, 1, 1.0f, {}});
+        CHECK(sectors.assignEntity(world, base, secA));
+        auto probe = world.createEntity();
+        world.add<ShipStats>(probe, ShipStats{"Probe", 2, 2, 2.0f, {}});
+        world.add<TargetLink>(probe, TargetLink{cyorbe::EntityRef{base, 700ULL}, "home"});
+        CHECK(sectors.assignEntity(world, probe, secB));
+        CHECK(streamer.unloadSector(world, sectors, secB, true).ok());
+        for (int i = 0; i < 3; ++i) {
+            world.add<ShipStats>(world.createEntity(), ShipStats{"Filler", 0, 0, 0.0f, {}});
+        }
+        streamer.requestLoadSector(secB);
+        streamer.waitAll(); // the loads run on threads of CyOrbe (no runner)
+        CHECK(streamer.mergeReadySectors(world, sectors).ok());
+        const auto liveProbe = named(world, "Probe");
+        CHECK(liveProbe.isValid());
+        const TargetLink* link = world.get<TargetLink>(liveProbe);
+        CHECK(link != nullptr && !link->target.entity.isValid() && link->target.persistentId == 700ULL);
+
+        // With the caller's table, where the live entities are bound, it resolves.
+        CHECK(streamer.unloadSector(world, sectors, secB, true).ok());
+        cyorbe::EntityRemapContext table;
+        table.bind(base, 700ULL);
+        streamer.requestLoadSector(secB);
+        streamer.waitAll(); // the loads run on threads of CyOrbe (no runner)
+        CHECK(streamer.mergeReadySectors(world, sectors, &table).ok());
+        const auto again = named(world, "Probe");
+        CHECK(again.isValid() && world.get<TargetLink>(again)->target.entity == base);
+    }
+
+    // --- one damaged sector: the two others still reach the world ---
+    {
+        cyorbe::MemorySectorStorage storage;
+        cyorbe::SectorStreamer streamer(reg, storage);
+        cyorbe::World world;
+        cyorbe::SectorManager sectors(1000.0);
+        const cyskalyr::SectorCoord coords[3] = {secA, secB, secC};
+        const char* const names[3] = {"InA", "InB", "InC"};
+        for (int i = 0; i < 3; ++i) {
+            auto e = world.createEntity();
+            world.add<ShipStats>(e, ShipStats{names[i], i, i, 1.0f, {}});
+            CHECK(sectors.assignEntity(world, e, coords[i]));
+        }
+        for (const auto& coord : coords) {
+            CHECK(streamer.unloadSector(world, sectors, coord, true).ok());
+        }
+        CHECK(world.entityCount() == 0u);
+        const std::vector<uint8_t> garbage(64, uint8_t{0xA5});
+        CHECK(storage.writeSector(secB, garbage).ok());
+        for (const auto& coord : coords) {
+            streamer.requestLoadSector(coord);
+        }
+        streamer.waitAll(); // the loads run on threads of CyOrbe (no runner)
+        CHECK(streamer.hasReadySector());
+        const auto merged = streamer.mergeReadySectors(world, sectors);
+        CHECK(!merged.ok()); // B is reported
+        CHECK(named(world, "InA").isValid());
+        CHECK(named(world, "InC").isValid()); // and C was not dropped with it
+        CHECK(!named(world, "InB").isValid());
+        CHECK(!streamer.hasReadySector());
+    }
+
+    // --- a sector file is replaced in one step, and nothing is left beside it ---
+    {
+        const std::filesystem::path dir = std::filesystem::temp_directory_path() / "cyorbe_sector_atomic";
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+        cyorbe::DiskSectorStorage disk(dir);
+        const std::vector<uint8_t> first(4096, uint8_t{1});
+        const std::vector<uint8_t> second(128, uint8_t{2});
+        CHECK(disk.writeSector(secA, first).ok());
+        CHECK(disk.writeSector(secA, second).ok());
+        const auto back = disk.readSector(secA);
+        CHECK(back.ok() && back.value() == second);
+        std::size_t files = 0;
+        for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
+            (void)entry;
+            ++files;
+        }
+        CHECK(files == 1u);
+        std::filesystem::remove_all(dir, ec);
+    }
+}
+
+// WorldSaveOptions::entities: the caller's list gives the bytes the same filter gives, in binary and
+// JSON, whatever its order, its duplicates and its dead entities; the filter still applies to it.
+void testSaveOptionsEntityList() {
+    cyorbe::PersistenceRegistry reg;
+    registerCommonTypes(reg);
+    cyorbe::World world;
+    std::vector<cyorbe::EntityId> all;
+    for (int i = 0; i < 12; ++i) {
+        auto e = world.createEntity();
+        world.add<ShipStats>(e, ShipStats{"Ship" + std::to_string(i), i, i, 1.0f, {}});
+        all.push_back(e);
+    }
+    const auto gone = all[4];
+    CHECK(world.destroyEntity(gone));
+    // Every third ship, listed backwards, twice for one of them, and with the dead one.
+    std::vector<cyorbe::EntityId> list{all[9], all[6], all[3], all[0], all[6], gone};
+    const auto inList = [&](cyorbe::EntityId e) {
+        return e == all[0] || e == all[3] || e == all[6] || e == all[9];
+    };
+
+    cyorbe::WorldSerializer serializer(reg);
+    cyorbe::WorldSaveOptions byFilter{};
+    byFilter.entityFilter = inList;
+    cyorbe::WorldSaveOptions byList{};
+    byList.entities = list;
+    const auto binFilter = serializer.saveBinary(world, byFilter);
+    const auto binList = serializer.saveBinary(world, byList);
+    CHECK(binFilter.ok() && binList.ok());
+    CHECK(binFilter.ok() && binList.ok() && binFilter.value() == binList.value());
+    const auto jsonFilter = serializer.saveJson(world, byFilter);
+    const auto jsonList = serializer.saveJson(world, byList);
+    CHECK(jsonFilter.ok() && jsonList.ok() && jsonFilter.value() == jsonList.value());
+
+    // The filter applies to the list too.
+    cyorbe::WorldSaveOptions both{};
+    both.entities = list;
+    both.entityFilter = [&](cyorbe::EntityId e) { return e == all[3]; };
+    cyorbe::WorldSaveOptions one{};
+    one.entityFilter = [&](cyorbe::EntityId e) { return e == all[3]; };
+    const auto binBoth = serializer.saveBinary(world, both);
+    const auto binOne = serializer.saveBinary(world, one);
+    CHECK(binBoth.ok() && binOne.ok() && binBoth.value() == binOne.value());
+
+    // Loaded back: four entities, and boundEntities() gives them sorted by index.
+    cyorbe::World loaded;
+    cyorbe::EntityRemapContext remap;
+    CHECK(serializer.loadBinary(binList.value(), loaded, {}, &remap).ok());
+    CHECK(loaded.entityCount() == 4u);
+    const auto bound = remap.boundEntities();
+    CHECK(bound.size() == 4u);
+    bool sorted = true;
+    for (size_t i = 1u; i < bound.size(); ++i) {
+        sorted = sorted && bound[i - 1u].index() < bound[i].index();
+    }
+    CHECK(sorted);
+}
+
+// The root of a prefab asset is found by what it is, not by the id 1, and an instance
+// does not carry the persistent id of its prefab.
+void testPrefabRootAndInstanceIds() {
+    cyorbe::PersistenceRegistry reg;
+    registerCommonTypes(reg);
+
+    cyorbe::World worldA;
+    auto prefab = worldA.createPrefab();
+    worldA.add<cyorbe::PersistentId>(prefab, 42ULL);
+    worldA.add<ShipStats>(prefab, ShipStats{"Hull", 10, 10, 1.0f, {}});
+    auto turret = worldA.createPrefab();
+    worldA.add<cyorbe::PersistentId>(turret, 1ULL); // the id the loader used to take for the root
+    worldA.add<ShipStats>(turret, ShipStats{"Turret", 5, 5, 0.0f, {}});
+    CHECK(worldA.addRelation<cyorbe::ChildOf>(turret, prefab));
+
+    const auto bytes = cyorbe::PrefabAsset::savePrefabBinary(worldA, prefab, reg);
+    CHECK(bytes.ok());
+    cyorbe::World worldB;
+    const auto loaded = cyorbe::PrefabAsset::loadPrefabBinary(bytes.value(), worldB, reg);
+    CHECK(loaded.ok());
+    if (loaded.ok()) {
+        CHECK(worldB.get<ShipStats>(loaded.value())->name == "Hull");
+        CHECK(worldB.childrenOf(loaded.value()).size() == 1u);
+    }
+
+    // Two instances: neither carries 42, and they are two entities under two ids in a save.
+    const auto one = worldA.instantiatePrefab(prefab);
+    const auto two = worldA.instantiatePrefab(prefab);
+    CHECK(one.isValid() && two.isValid());
+    const auto* idOne = worldA.get<cyorbe::PersistentId>(one);
+    const auto* idTwo = worldA.get<cyorbe::PersistentId>(two);
+    CHECK(idOne != nullptr && idOne->uuid != 42ULL);
+    CHECK(idTwo != nullptr && idTwo->uuid != 42ULL);
+    CHECK(worldA.get<cyorbe::PersistentId>(prefab)->uuid == 42ULL);
+    cyorbe::EntityRemapContext remap;
+    cyorbe::WorldSerializer serializer(reg);
+    CHECK(serializer.saveBinary(worldA, {}, &remap).ok());
+    CHECK(remap.findPersistentId(one) != 0ULL);
+    CHECK(remap.findPersistentId(one) != remap.findPersistentId(two));
+    CHECK(remap.findPersistentId(one) != 42ULL && remap.findPersistentId(two) != 42ULL);
+    CHECK(remap.findEntity(42ULL) == prefab);
+}
+
 } // namespace
 
 int main() {
@@ -649,6 +922,9 @@ int main() {
     testNetworkDeltaSnapshotsAndRollback();
     testSaveLoadSaveAndReloadedSimulation();
     testSectorLoadRunnerAndManagerRebuild();
+    testSectorHierarchiesBatchesAndReferences();
+    testPrefabRootAndInstanceIds();
+    testSaveOptionsEntityList();
 
     if (gFailures != 0) {
         std::fprintf(stderr, "CyOrbe.CyKivePersistenceRegression FAILED with %d error(s).\n", gFailures);

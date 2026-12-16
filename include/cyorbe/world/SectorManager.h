@@ -74,7 +74,20 @@ public:
     /// Returns all entities currently belonging to `coord`.
     [[nodiscard]] std::vector<EntityId> entitiesInSector(const World& world, cyskalyr::SectorCoord coord) const;
 
-    /// Unloads a sector; optionally destroys all entities inside it. Returns number of affected entities.
+    /// What leaves the world with sector `coord`, and what its file holds. A hierarchy goes with its
+    /// root: the entities filed under `coord` that have no parent, and all their descendants
+    /// wherever those are filed (a child is filed by its own position, which can be in another
+    /// sector). An entity filed under `coord` whose root is filed elsewhere is not part of it: it
+    /// stays with its parent. Sorted by entity index.
+    [[nodiscard]] std::vector<EntityId> hierarchiesOfSector(const World& world, cyskalyr::SectorCoord coord) const;
+
+    /// Unloads a sector. With `destroyEntities`, destroys hierarchiesOfSector(coord) and returns
+    /// how many entities that was; the entities filed under `coord` that stay with a parent of
+    /// another sector lose their sector until the next sync files them again. Without, the
+    /// entities only lose their sector, and their number is returned.
+    /// (Destroying every entity filed under `coord`, as before 0.4.0, took with it the children of
+    /// its hierarchies filed under a loaded sector, through the ChildOf cascade, and they were in
+    /// no file.)
     uint32_t unloadSector(World& world, cyskalyr::SectorCoord coord, bool destroyEntities = true);
 
     /// Returns all active sector coordinates in canonical sorted order.
