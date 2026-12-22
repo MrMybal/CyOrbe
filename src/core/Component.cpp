@@ -9,23 +9,13 @@ namespace cyorbe {
 
 namespace {
 
-[[nodiscard]] bool isSameType(const std::type_info& a, const std::type_info& b) noexcept {
-#if defined(_MSC_VER)
-    return a == b; // compares the decorated names, which tell the anonymous namespaces of two files apart
-#else
-    // Compares addresses: a type seen from two shared libraries may have two. Then its name decides,
-    // but for the types of anonymous namespaces, which are one per source file under one name.
-    return a == b || (std::strcmp(a.name(), b.name()) == 0 && std::strstr(a.name(), "_GLOBAL__N_") == nullptr);
-#endif
-}
-
 // Whether what is written through one can be read through the other.
 [[nodiscard]] bool isSameComponent(const TypeInfo& a, const TypeInfo& b) noexcept {
     if (a.isTag != b.isTag || a.size != b.size || a.isTriviallyCopyable != b.isTriviallyCopyable) {
         return false;
     }
     if (a.cppType != nullptr && b.cppType != nullptr) {
-        return isSameType(*a.cppType, *b.cppType);
+        return detail::isSameType(*a.cppType, *b.cppType);
     }
     return a.isTag || a.name == b.name; // a tag may have been added by its id, before its name was known
 }
@@ -113,7 +103,7 @@ bool ComponentRegistry::isFreeFor(ComponentId id, const std::type_info& type, ui
     }
     const TypeInfo& known = it->second;
     return known.size == size && known.isTriviallyCopyable == isTriviallyCopyable &&
-           (known.cppType == nullptr || isSameType(*known.cppType, type));
+           (known.cppType == nullptr || detail::isSameType(*known.cppType, type));
 }
 
 const TypeInfo* ComponentRegistry::find(ComponentId id) const noexcept {

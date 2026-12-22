@@ -440,7 +440,7 @@ private:
     /// (MSVC /GL with /OPT:ICF) gives one address to several types.
     template <typename T>
     T& discardSlot() {
-        const std::type_index key(typeid(T));
+        const detail::TypeKey key{&typeid(T)};
         auto it = discardSlots_.find(key);
         if (it == discardSlots_.end()) {
             it = discardSlots_.emplace(key, DiscardSlot(new T{}, [](void* value) { delete static_cast<T*>(value); })).first;
@@ -448,7 +448,7 @@ private:
         return *static_cast<T*>(it->second.get());
     }
     using DiscardSlot = std::unique_ptr<void, void (*)(void*)>;
-    std::unordered_map<std::type_index, DiscardSlot> discardSlots_;
+    std::unordered_map<detail::TypeKey, DiscardSlot, detail::TypeKeyHash> discardSlots_;
 };
 
 // =============================================================================

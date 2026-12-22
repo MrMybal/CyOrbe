@@ -11,7 +11,6 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
-#include <typeindex>
 #include <typeinfo>
 #include <unordered_map>
 #include <utility>
@@ -104,6 +103,33 @@ template <typename T>
         return rawTypeName<CleanT>();
     }
 }
+
+/// Whether two std::type_info describe one C++ type. `==` alone does not tell: with Clang and
+/// libstdc++ (Linux) it compares names, and the types that the anonymous namespaces of two source
+/// files call the same have one name.
+[[nodiscard]] inline bool isSameType(const std::type_info& a, const std::type_info& b) noexcept {
+    if (&a == &b) {
+        return true;
+    }
+#if defined(_MSC_VER)
+    return a == b; // the decorated names tell the anonymous namespaces of two files apart
+#else
+    // A type seen from two shared libraries may have two addresses: its name decides. Not for a type
+    // that only its own file sees (anonymous namespace, local to a static function): it has one.
+    const char* name = a.name();
+    return std::strcmp(name, b.name()) == 0 && std::strstr(name, "_GLOBAL__N_") == nullptr &&
+           std::strncmp(name, "ZL", 2u) != 0;
+#endif
+}
+
+/// A C++ type as the key of a table. std::type_index has the `==` of std::type_info.
+struct TypeKey {
+    const std::type_info* type;
+    bool operator==(const TypeKey& other) const noexcept { return isSameType(*type, *other.type); }
+};
+struct TypeKeyHash {
+    size_t operator()(const TypeKey& key) const noexcept { return key.type->hash_code(); }
+};
 
 } // namespace detail
 
@@ -330,7 +356,7 @@ public:
     template <typename T>
     const TypeInfo& registerComponent() {
         using CleanT = std::remove_cvref_t<T>;
-        const std::type_index tid(typeid(CleanT));
+        const detail::TypeKey tid{&typeid(CleanT)};
         if (auto it = typeIndexToId_.find(tid); it != typeIndexToId_.end()) {
             return *find(it->second);
         }
@@ -349,7 +375,7 @@ public:
     template <typename T>
     [[nodiscard]] ComponentId idOf() const noexcept {
         using CleanT = std::remove_cvref_t<T>;
-        const std::type_index tid(typeid(CleanT));
+        const detail::TypeKey tid{&typeid(CleanT)};
         if (auto it = typeIndexToId_.find(tid); it != typeIndexToId_.end()) {
             return it->second;
         }
@@ -385,7 +411,7 @@ private:
                                  bool isTriviallyCopyable) const noexcept;
 
     std::unordered_map<ComponentId, TypeInfo> types_;
-    std::unordered_map<std::type_index, ComponentId> typeIndexToId_;
+    std::unordered_map<detail::TypeKey, ComponentId, detail::TypeKeyHash> typeIndexToId_;
     std::unordered_map<std::string, ComponentId> nameToId_;
 };
 

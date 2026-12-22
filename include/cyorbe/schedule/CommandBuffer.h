@@ -158,7 +158,7 @@ private:
     const TypeInfo* ensureCachedType() {
         constexpr ComponentId id = componentIdOf<T>();
         for (const std::unique_ptr<TypeInfo>& info : cachedTypes_) {
-            if (info->id == id && *info->cppType == typeid(T)) { // two types of one name: see playback
+            if (info->id == id && detail::isSameType(*info->cppType, typeid(T))) { // two types of one name: see playback
                 return info.get();
             }
         }

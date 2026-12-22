@@ -160,7 +160,7 @@ bool World::unregisterComponent(ComponentId id) {
         return false;
     }
     if (info->cppType != nullptr) {
-        discardSlots_.erase(std::type_index(*info->cppType)); // a value of the type, and its destructor
+        discardSlots_.erase(detail::TypeKey{info->cppType}); // a value of the type, and its destructor
     }
     queryCache_.clear();
     return registry_.unregisterComponent(id);
