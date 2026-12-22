@@ -6,7 +6,7 @@ words and must be kept in step with them.
 
 ## Sources
 
-C++20. Public include directory: `include/`; private: `src/` (for `src/diagnostics/Trace.h`). No file
+C++20. Public include directory: `include/`; private: `src/` (for `src/diagnostics/Trace.h` and `src/schedule/ObserverHold.h`). No file
 is generated. Three static libraries:
 
 ### CyOrbe::Core

@@ -149,6 +149,8 @@ public:
     /// Applies a bit-packed delta packet onto `clientWorld`, spawning/destroying entities and
     /// patching changed fields via CyKive::DeltaCodec. With the WholeWorld scope the world must hold
     /// nothing but what this replicator put in it.
+    /// OnAdd and OnSet are called once the whole packet is in the world, with the received values: OnSet
+    /// for every component the packet changes. OnRemove is called at once.
     /// After a failure part of the packet may be in the world, and `clientState` no longer tells what it
     /// holds: empty both, and ask for a packet built from an empty baseline.
     [[nodiscard]] Status applyDeltaSnapshot(
@@ -157,6 +159,8 @@ public:
         ReplicationClientState& clientState) const;
 
 private:
+    [[nodiscard]] Status applyPacket(World& clientWorld, std::span<const uint8_t> packetBytes,
+                                     ReplicationClientState& clientState) const;
     /// buildDeltaSnapshot for the WholeWorld scope.
     [[nodiscard]] Expected<std::vector<uint8_t>> buildWholeWorld(const World& world, ReplicationBaseline& baseline,
                                                                  uint64_t serverTick) const;

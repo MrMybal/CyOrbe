@@ -260,6 +260,29 @@ void testDeferredAndRemoveCallbacksFollowTheComponent() {
     CHECK(world.get<Bar>(e[1])->value == 1 && world.get<Bar>(e[2])->value == 2);
 }
 
+// B7: what waits for a flush is about the content it was queued for, not about the one that a
+// callback puts in its place, whose entities have the same ids.
+void testDeferredEventsEndWithTheirContent() {
+    cyorbe::World world;
+    int before = 0, after = 0;
+    const auto fill = [](cyorbe::World& w) {
+        for (int i = 0; i < 3; ++i) {
+            w.add<Health>(w.createEntity(), i);
+        }
+    };
+    world.onAdd<Health>([&](cyorbe::World& w, cyorbe::EntityId, Health&) {
+        ++before;
+        w.clear();
+        w.onAdd<Health>([&](cyorbe::World&, cyorbe::EntityId, Health&) { ++after; });
+        fill(w);
+    });
+    world.observers().setDeferred(true);
+    fill(world);
+    world.flushObservers();
+    world.flushObservers();
+    CHECK(before == 1 && after == 3);
+}
+
 // B3: a system that reads Changed<T> since its last run sees every write once, wherever the write
 // comes from: a later phase, a deferred command, an observer, the host between two runs.
 void testReactiveSystemSeesEveryChangeOnce() {
@@ -912,6 +935,7 @@ constexpr TestCase kCases[] = {
     {"B2-add", testAddReturnsTheLiveComponentAfterCallbacks},
     {"B2-removed", testCallbacksThatRemoveWhatWasAdded},
     {"B2-deferred", testDeferredAndRemoveCallbacksFollowTheComponent},
+    {"B7-flush", testDeferredEventsEndWithTheirContent},
     {"B3-reactive", testReactiveSystemSeesEveryChangeOnce},
     {"B3-replaced", testReactiveSystemSeesAReplacedContent},
     {"B9-copies", testComponentsThatCannotBeCopied},

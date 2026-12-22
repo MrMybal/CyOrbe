@@ -100,7 +100,11 @@ void ObserverRegistry::flush(World& world) {
     std::vector<PendingEvent> batch;
     batch.swap(pending_);
 
+    const uint64_t content = world.contentId();
     for (const auto& ev : batch) {
+        if (world.contentId() != content) {
+            return; // a callback replaced what the world holds: the same ids name other entities
+        }
         if (!world.isAlive(ev.entity) || !world.hasRaw(ev.entity, ev.compId)) {
             continue;
         }

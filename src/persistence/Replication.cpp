@@ -1,5 +1,6 @@
 #include "diagnostics/Trace.h"
 #include "cyorbe/persistence/Replication.h"
+#include "schedule/ObserverHold.h"
 
 #include <algorithm>
 #include <cstring>
@@ -573,6 +574,16 @@ Status NetworkReplicator::applyDeltaSnapshot(
     World& clientWorld,
     std::span<const uint8_t> packetBytes,
     ReplicationClientState& clientState) const {
+    ObserverHold hold(clientWorld);
+    const Status st = applyPacket(clientWorld, packetBytes, clientState);
+    hold.release(); // after a failure too: what the packet brought is there, and its removal will be told
+    return st;
+}
+
+Status NetworkReplicator::applyPacket(
+    World& clientWorld,
+    std::span<const uint8_t> packetBytes,
+    ReplicationClientState& clientState) const {
     CYORBE_TRACE_SCOPE("CyOrbe.Replication.ApplyDelta");
     CYORBE_TRACE_VALUE(trace::ReplicationBytes, packetBytes.size());
     if (registry_ == nullptr) {
@@ -734,9 +745,13 @@ Status NetworkReplicator::applyDeltaSnapshot(
                 continue;
             }
 
+            const bool isChange = clientWorld.hasRaw(localEnt, codec->componentId);
             void* targetPtr = codec->getOrAddMutPtr(clientWorld, localEnt);
             if (targetPtr == nullptr) {
                 return Status::error(StatusCode::InternalError, "Failed to access target replicated component");
+            }
+            if (isChange) { // the value is written in place; adding the component told both events
+                clientWorld.observers().trigger(clientWorld, ObserverEvent::OnSet, codec->componentId, localEnt, targetPtr);
             }
             Status st = codec->applyBitDelta(targetPtr, reader, dOpts);
             if (!st) {

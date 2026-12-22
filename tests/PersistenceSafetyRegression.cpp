@@ -1169,6 +1169,98 @@ void testObserversOfASectorChangeTheWorld() {
     }
 }
 
+// What the observers of Life are told, in order: + added, = set, - removed, each with its value.
+std::shared_ptr<std::string> watchLives(cyorbe::World& world) {
+    auto told = std::make_shared<std::string>();
+    world.onAdd<Life>([told](cyorbe::World&, cyorbe::EntityId, const Life& life) { *told += "+" + std::to_string(life.points); });
+    world.onSet<Life>([told](cyorbe::World&, cyorbe::EntityId, const Life& life) { *told += "=" + std::to_string(life.points); });
+    world.onRemove<Life>([told](cyorbe::World&, cyorbe::EntityId, const Life& life) { *told += "-" + std::to_string(life.points); });
+    return told;
+}
+
+// B7, over the network: the observers of a replica are told the value that was received, not the
+// default it is decoded over, and every change, once the packet is in the world.
+void testReplicasTellTheirObservers() {
+    cyorbe::PersistenceRegistry registry;
+    registry.registerComponent<Life>({}, {}, true);
+    registry.registerComponent<Title>({}, {}, true);
+    for (const auto scope : {cyorbe::ReplicationScope::Tagged, cyorbe::ReplicationScope::WholeWorld}) {
+        for (const bool deferred : {false, true}) {
+            const cyorbe::NetworkReplicator replicator(registry, scope);
+            cyorbe::ReplicationBaseline baseline;
+            cyorbe::ReplicationClientState client;
+            cyorbe::World server, replica;
+            const auto spawnBoth = [&](uint64_t id) {
+                const auto e = server.createEntity();
+                server.add<cyorbe::PersistentId>(e, id);
+                server.add<cyorbe::ReplicatedTag>(e);
+                server.add<cyorbe::NetworkId>(e, id);
+                server.add<Life>(e, static_cast<int32_t>(id));
+                return e;
+            };
+            const auto a = spawnBoth(1u), b = spawnBoth(2u);
+            CHECK(server.addRelation<cyorbe::ChildOf>(a, b)); // to one that comes later in the packet
+
+            const auto told = watchLives(replica);
+            std::string titles;
+            bool complete = true;
+            replica.onAdd<Life>([&](cyorbe::World& w, cyorbe::EntityId, const Life&) {
+                const auto first = findByPoints(w, 1), second = findByPoints(w, 2);
+                complete = complete && first.isValid() && second.isValid() &&
+                           (scope == cyorbe::ReplicationScope::Tagged || w.parentOf(first) == second);
+            });
+            replica.onAdd<Title>([&](cyorbe::World&, cyorbe::EntityId, const Title& title) { titles += title.text; });
+            replica.observers().setDeferred(deferred);
+            uint64_t tick = 0u;
+            const auto send = [&] {
+                told->clear();
+                const auto packet = replicator.buildDeltaSnapshot(server, baseline, ++tick);
+                CHECK(packet.ok() && replicator.applyDeltaSnapshot(replica, packet.value(), client).ok());
+                CHECK(replica.observers().isDeferred() == deferred);
+                if (deferred) { // at the next synchronization point, as for any other component
+                    CHECK(told->find_first_of("+=") == std::string::npos);
+                    replica.flushObservers();
+                }
+                return *told;
+            };
+            CHECK(send() == "+1=1+2=2" && complete);
+            server.set<Life>(a, Life{5});
+            CHECK(send() == "=5");
+            CHECK(send().empty());
+            server.remove<Life>(b);
+            server.add<Title>(b, Title{"received"});
+            CHECK(send() == "-2" && titles == "received");
+        }
+    }
+}
+
+// B7: a packet that breaks off tells what it brought, so that nothing is removed that was not added.
+void testBrokenPacketTellsWhatItBrought() {
+    cyorbe::PersistenceRegistry registry;
+    registry.registerComponent<Life>({}, {}, true);
+    const cyorbe::NetworkReplicator replicator(registry);
+    cyorbe::ReplicationBaseline baseline;
+    cyorbe::World server;
+    for (uint64_t id = 1u; id <= 3u; ++id) {
+        const auto e = server.createEntity();
+        server.add<cyorbe::ReplicatedTag>(e);
+        server.add<cyorbe::NetworkId>(e, id);
+        server.add<Life>(e, static_cast<int32_t>(id));
+    }
+    auto packet = replicator.buildDeltaSnapshot(server, baseline, 1u);
+    CHECK(packet.ok());
+    packet.value().resize(packet.value().size() - 14u);
+    cyorbe::World replica;
+    const auto told = watchLives(replica);
+    cyorbe::ReplicationClientState client;
+    CHECK(!replicator.applyDeltaSnapshot(replica, packet.value(), client).ok());
+    CHECK(!replica.observers().isDeferred() && replica.observers().pendingCount() == 0u);
+    CHECK(told->starts_with("+1=1"));
+    size_t lives = 0u;
+    replica.query<cyorbe::Read<Life>>().each([&](cyorbe::EntityId, const Life&) { ++lives; });
+    CHECK(static_cast<size_t>(std::count(told->begin(), told->end(), '+')) == lives);
+}
+
 struct OtherLife {
     int points{0};
 };
@@ -1202,6 +1294,8 @@ constexpr TestCase kCases[] = {
     {"B7-observers", testLoadedSectorsTellTheirObservers},
     {"B7-damaged", testLoadedSectorsTellTheirObserversBesideADamagedOne},
     {"B7-callbacks", testObserversOfASectorChangeTheWorld},
+    {"B7-replication", testReplicasTellTheirObservers},
+    {"B7-packet", testBrokenPacketTellsWhatItBrought},
     {"B8-overrides", testCustomizedInstancesSurviveASave},
     {"B13-load", testLoadedParentCycle},
     {"B13-rollback", testRollbackParentCycle},
