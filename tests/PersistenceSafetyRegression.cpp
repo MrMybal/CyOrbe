@@ -943,6 +943,65 @@ void testReplicatedTags() {
     CHECK(world.entityCount() == 0u);
 }
 
+// B16: a sector that is there is not loaded over itself.
+void testSectorIsNotLoadedTwice() {
+    const cyorbe::PersistenceRegistry registry = makeSaveRegistry();
+    for (const bool withIds : {true, false}) {
+        cyorbe::MemorySectorStorage storage;
+        cyorbe::SectorStreamer streamer(registry, storage);
+        cyorbe::World world;
+        cyorbe::SectorManager sectors(1000.0);
+        const auto addTo = [&](cyskalyr::SectorCoord coord, uint64_t id) {
+            const auto e = spawn(world, static_cast<int32_t>(id));
+            if (withIds) {
+                world.add<cyorbe::PersistentId>(e, id);
+            }
+            sectors.assignEntity(world, e, coord);
+            return e;
+        };
+        const auto load = [&](cyorbe::SectorStreamer& from) {
+            from.requestLoadSector(kSectorA);
+            from.requestLoadSector(kSectorB);
+            from.waitAll();
+            return from.mergeReadySectors(world, sectors).status().code;
+        };
+        const auto count = [&](cyskalyr::SectorCoord coord) { return sectors.entitiesInSector(world, coord).size(); };
+        addTo(kSectorA, 1u);
+        addTo(kSectorA, 2u);
+        addTo(kSectorB, 3u);
+        CHECK(streamer.unloadSector(world, sectors, kSectorA, true).ok());
+        CHECK(streamer.unloadSector(world, sectors, kSectorB, true).ok());
+
+        const auto visitor = addTo(kSectorA, 9u); // someone else in the sector does not prevent it
+        CHECK(load(streamer) == cyorbe::StatusCode::Ok && count(kSectorA) == 3u && count(kSectorB) == 1u);
+        const uint64_t before = world.stateHash64();
+        CHECK(load(streamer) == cyorbe::StatusCode::AlreadyExists);
+        CHECK(world.stateHash64() == before);
+        CHECK(world.destroyEntity(visitor));
+
+        // One of the two is there: the other is loaded.
+        CHECK(streamer.unloadSector(world, sectors, kSectorB).ok());
+        CHECK(load(streamer) == cyorbe::StatusCode::AlreadyExists && count(kSectorA) == 2u && count(kSectorB) == 1u);
+
+        // Saved and still there; then taken out by the host itself.
+        const auto late = addTo(kSectorA, 4u);
+        CHECK(streamer.saveSector(world, sectors, kSectorA).ok());
+        CHECK(load(streamer) == cyorbe::StatusCode::AlreadyExists && count(kSectorA) == 3u && world.isAlive(late));
+        CHECK(sectors.unloadSector(world, kSectorA, true) == 3u);
+        CHECK(load(streamer) == cyorbe::StatusCode::AlreadyExists && count(kSectorA) == 3u && count(kSectorB) == 1u);
+
+        // Another streamer knows them by their persistent ids.
+        cyorbe::SectorStreamer second(registry, storage);
+        if (withIds) {
+            CHECK(load(second) == cyorbe::StatusCode::AlreadyExists && world.entityCount() == 6u);
+        }
+        // Another content of the world: nothing of it is there.
+        world.clear();
+        sectors = cyorbe::SectorManager(1000.0);
+        CHECK(load(streamer) == cyorbe::StatusCode::Ok && count(kSectorA) == 3u && count(kSectorB) == 1u);
+    }
+}
+
 struct OtherLife {
     int points{0};
 };
@@ -984,6 +1043,7 @@ constexpr TestCase kCases[] = {
     {"A1-prefabs", testWholeWorldReplicaOfPrefabs},
     {"A1-codec", testCodecIsForgotten},
     {"B15-tags", testReplicatedTags},
+    {"B16-twice", testSectorIsNotLoadedTwice},
 };
 
 } // namespace

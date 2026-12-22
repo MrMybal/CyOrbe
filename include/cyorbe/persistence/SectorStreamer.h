@@ -100,6 +100,9 @@ public:
     /// Every ready sector is merged even when one of them cannot be (its file is missing or
     /// damaged): the others used to be dropped, their load request gone. The error of the first
     /// sector that failed is returned once the others are in the world.
+    /// A sector whose entities are in it already is not merged over them: AlreadyExists, unload it
+    /// first. They are known from this streamer (it merged or saved them), or by their persistent id;
+    /// other entities of the sector do not count.
     /// The EntityRef fields of the merged components are resolved once the whole batch is in the
     /// world, from their persistent id: to the entities of the same file first, then with
     /// `globalRemap` to any entity it knows (bind the live entities in it first for references that
@@ -150,6 +153,15 @@ private:
         std::vector<EntityId> entities;
     };
 
+    /// The entities the file of a sector stands for, as this streamer merged or saved them last.
+    struct PresentSector {
+        uint64_t contentId{0}; ///< World::contentId() of the world they are in
+        std::vector<EntityId> entities;
+    };
+
+    [[nodiscard]] bool isPresent(const StagedSector& staged, const World& world, const SectorManager& sectors,
+                                 const EntityRemapContext* globalRemap) const;
+
     Expected<uint32_t> mergeSingleSector(
         StagedSector& staged,
         World& targetWorld,
@@ -168,6 +180,7 @@ private:
     BackgroundRunner runner_;
     std::vector<UnresolvedRelation> pendingRelations_;
     std::vector<std::string> unknownTypes_;
+    std::unordered_map<cyskalyr::SectorCoord, PresentSector, SectorCoordHash> present_;
     uint64_t pendingContentId_{0}; ///< World::contentId() of the world their sources are in
     std::vector<std::future<void>> loaders_; ///< CyOrbe's own loading threads (no runner), joined
 };

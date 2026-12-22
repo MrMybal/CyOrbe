@@ -6,6 +6,7 @@
 #include <fstream>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 namespace cyorbe {
@@ -168,7 +169,11 @@ Status SectorStreamer::saveSector(
                                      ") has no PersistentId: give it one, or pass an EntityRemapContext");
         }
     }
-    return backend_->writeSector(coord, bytesRes.value());
+    const Status written = backend_->writeSector(coord, bytesRes.value());
+    if (written.ok()) {
+        present_[coord] = PresentSector{world.contentId(), members};
+    }
+    return written;
 }
 
 void SectorStreamer::requestLoadSector(cyskalyr::SectorCoord coord) {
@@ -266,6 +271,37 @@ bool SectorStreamer::hasReadySector() const {
     return false;
 }
 
+bool SectorStreamer::isPresent(
+    const StagedSector& staged,
+    const World& world,
+    const SectorManager& sectors,
+    const EntityRemapContext* globalRemap) const {
+    const std::vector<EntityId> members = sectors.hierarchiesOfSector(world, staged.coord);
+    if (members.empty()) {
+        return false;
+    }
+    if (const auto it = present_.find(staged.coord); it != present_.end() && it->second.contentId == world.contentId()) {
+        const std::unordered_set<EntityId> known(it->second.entities.begin(), it->second.entities.end());
+        if (std::any_of(members.begin(), members.end(), [&known](EntityId e) { return known.contains(e); })) {
+            return true;
+        }
+    }
+    return std::any_of(members.begin(), members.end(), [&](EntityId e) {
+        const auto* id = world.get<PersistentId>(e);
+        const uint64_t name = id != nullptr && id->uuid != 0ULL ? id->uuid
+                              : globalRemap != nullptr          ? globalRemap->findPersistentId(e)
+                                                                : 0ULL;
+        const EntityId same = name != 0ULL ? staged.stagingRemap.findEntity(name) : EntityId::null();
+        if (!same.isValid()) {
+            return false;
+        }
+        // Without a caller's table, a number given to an entity that has no PersistentId means nothing
+        // outside of its file.
+        const auto* explicitId = staged.stagingWorld->get<PersistentId>(same);
+        return globalRemap != nullptr || (explicitId != nullptr && explicitId->uuid == name);
+    });
+}
+
 Expected<uint32_t> SectorStreamer::mergeSingleSector(
     StagedSector& staged,
     World& targetWorld,
@@ -278,6 +314,13 @@ Expected<uint32_t> SectorStreamer::mergeSingleSector(
     }
     if (!staged.stagingWorld) {
         return uint32_t{0};
+    }
+
+    if (isPresent(staged, targetWorld, sectors, callersTable ? &batchRemap : nullptr)) {
+        return Status::error(StatusCode::AlreadyExists,
+                             "Sector (" + std::to_string(staged.coord.x) + ", " + std::to_string(staged.coord.y) + ", " +
+                                 std::to_string(staged.coord.z) +
+                                 ") not merged: its entities are in the world already. Unload it first");
     }
 
     World& src = *staged.stagingWorld;
@@ -358,6 +401,7 @@ Expected<uint32_t> SectorStreamer::mergeSingleSector(
         }
     }
 
+    present_[staged.coord] = PresentSector{targetWorld.contentId(), merged.entities};
     return static_cast<uint32_t>(mergedPairs.size());
 }
 
@@ -532,6 +576,7 @@ Expected<uint32_t> SectorStreamer::unloadSector(
         }
     }
     const uint32_t count = sectors.unloadSector(world, coord, true);
+    present_.erase(coord);
     if (pendingContentId_ != world.contentId()) {
         pendingRelations_.clear();
         pendingContentId_ = world.contentId();
