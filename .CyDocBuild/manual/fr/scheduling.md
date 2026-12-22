@@ -43,4 +43,4 @@ L'ordre canonique rend les opérations différées indépendantes de l'ordre d'a
 
 ## Observateurs {#observers}
 
-`world.onAdd<T>`, `world.onRemove<T>` et `world.onSet<T>` enregistrent des rappels pour les événements des composants. Le mode immédiat s'exécute avec l'opération déclenchante ; le mode différé se vide à un point de synchronisation. Évitez les modifications structurelles réentrantes dans les rappels et gardez leurs effets compatibles avec les règles de concurrence et d'ordre de l'hôte.
+`world.onAdd<T>`, `world.onRemove<T>` et `world.onSet<T>` enregistrent des rappels pour les événements des composants. Le mode immédiat s'exécute avec l'opération déclenchante ; le mode différé se vide à un point de synchronisation. Un rappel peut ajouter ou retirer des composants sur l'entité qu'il reçoit : les rappels suivants et la référence rendue par `add` désignent le composant là où il se trouve alors, et un rappel n'est pas appelé pour un composant qu'un rappel précédent a retiré. Les références que le rappel détient lui-même sont périmées après une telle modification. Gardez leurs effets compatibles avec les règles de concurrence et d'ordre de l'hôte.

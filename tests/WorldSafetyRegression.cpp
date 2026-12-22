@@ -111,6 +111,122 @@ void testAddRawReadsItsValueBeforeMovingTheEntity() {
     CHECK(world.get<Bar>(f)->value == 8);
 }
 
+struct Extra {
+    int value{0};
+};
+
+struct Marked {};
+
+// B2: a callback that changes the entity moves its components. The callbacks that follow, OnSet and
+// the caller of add() must see the component where it is now.
+void testAddReturnsTheLiveComponentAfterCallbacks() {
+    cyorbe::World world;
+    // Others share the archetypes, so that a stale pointer falls on a neighbour, not on free memory.
+    std::vector<cyorbe::EntityId> neighbours;
+    for (int i = 0; i < 4; ++i) {
+        neighbours.push_back(world.createEntity());
+        world.add<Health>(neighbours.back(), 1000 + i);
+    }
+    int secondCallback = 0;
+    int onSet = 0;
+    world.onAdd<Health>([](cyorbe::World& w, cyorbe::EntityId e, Health&) { w.add<Extra>(e, 5); });
+    world.onAdd<Health>([&](cyorbe::World& w, cyorbe::EntityId e, Health& health) {
+        CHECK(&health == w.get<Health>(e));
+        secondCallback = health.value;
+        w.add<Marked>(e); // moves it again before OnSet
+    });
+    world.onSet<Health>([&](cyorbe::World& w, cyorbe::EntityId e, Health& health) {
+        CHECK(&health == w.get<Health>(e));
+        onSet = health.value;
+        health.value += 1;
+    });
+
+    const auto a = world.createEntity();
+    const auto b = world.createEntity();
+    Health& health = world.add<Health>(a, 100);
+    CHECK(&health == world.get<Health>(a));
+    CHECK(secondCallback == 100 && onSet == 100);
+    CHECK(health.value == 101);
+    health.value = 999;
+    CHECK(world.get<Health>(a)->value == 999);
+    CHECK(world.get<Extra>(a)->value == 5 && world.has<Marked>(a));
+
+    const Health raw{55};
+    void* slot = world.addRaw(b, cyorbe::componentIdOf<Health>(), &raw);
+    CHECK(slot == world.getRaw(b, cyorbe::componentIdOf<Health>()));
+    CHECK(world.get<Health>(b)->value == 56);
+    for (int i = 0; i < 4; ++i) {
+        CHECK(world.get<Health>(neighbours[static_cast<size_t>(i)])->value == 1000 + i);
+    }
+}
+
+// B2: a callback that removes the component, or destroys the entity, ends the notification; the
+// reference returned by add() then names a slot of the world, never the row of another entity.
+void testCallbacksThatRemoveWhatWasAdded() {
+    for (const bool destroy : {false, true}) {
+        cyorbe::World world;
+        std::vector<cyorbe::EntityId> neighbours;
+        for (int i = 0; i < 3; ++i) {
+            neighbours.push_back(world.createEntity());
+            world.add<Name>(neighbours.back(), Name{longText(i)});
+        }
+        int later = 0;
+        world.onAdd<Name>([&](cyorbe::World& w, cyorbe::EntityId e, Name&) {
+            if (destroy) {
+                w.destroyEntity(e);
+            } else {
+                w.remove<Name>(e);
+            }
+        });
+        world.onAdd<Name>([&](cyorbe::World&, cyorbe::EntityId, Name&) { ++later; });
+        world.onSet<Name>([&](cyorbe::World&, cyorbe::EntityId, Name&) { ++later; });
+        const auto e = world.createEntity();
+        Name& name = world.add<Name>(e, Name{longText(9)});
+        name.text = "written by the caller";
+        CHECK(later == 0);
+        CHECK(world.isAlive(e) != destroy && !world.has<Name>(e));
+        const Name value{longText(8)};
+        const auto f = world.createEntity();
+        CHECK(world.addRaw(f, cyorbe::componentIdOf<Name>(), &value) == nullptr);
+        for (int i = 0; i < 3; ++i) {
+            CHECK(world.get<Name>(neighbours[static_cast<size_t>(i)])->text == longText(i));
+        }
+    }
+}
+
+// B2, deferred observers and OnRemove: each callback receives the component where it is.
+void testDeferredAndRemoveCallbacksFollowTheComponent() {
+    cyorbe::World world;
+    std::vector<cyorbe::EntityId> e;
+    for (int i = 0; i < 3; ++i) {
+        e.push_back(world.createEntity());
+        world.add<Bar>(e.back(), i);
+    }
+    int seen = -1;
+    world.onAdd<Health>([](cyorbe::World& w, cyorbe::EntityId id, Health&) { w.add<Extra>(id, 1); });
+    world.onAdd<Health>([&](cyorbe::World& w, cyorbe::EntityId id, Health& health) {
+        CHECK(&health == w.get<Health>(id));
+        seen = health.value;
+    });
+    world.observers().setDeferred(true);
+    world.add<Health>(e[0], 10);
+    world.add<Health>(e[1], 11);
+    CHECK(seen == -1);
+    world.flushObservers();
+    CHECK(seen == 11);
+    world.observers().setDeferred(false);
+
+    int removed = -1;
+    world.onRemove<Bar>([](cyorbe::World& w, cyorbe::EntityId id, const Bar&) { w.remove<Extra>(id); });
+    world.onRemove<Bar>([&](cyorbe::World& w, cyorbe::EntityId id, const Bar& bar) {
+        CHECK(&bar == w.get<Bar>(id));
+        removed = bar.value;
+    });
+    CHECK(world.remove<Bar>(e[0]));
+    CHECK(removed == 0 && !world.has<Bar>(e[0]) && !world.has<Extra>(e[0]));
+    CHECK(world.get<Bar>(e[1])->value == 1 && world.get<Bar>(e[2])->value == 2);
+}
+
 struct TestCase {
     const char* name;
     void (*run)();
@@ -119,6 +235,9 @@ struct TestCase {
 constexpr TestCase kCases[] = {
     {"B1-add", testAddReadsItsArgumentsBeforeMovingTheEntity},
     {"B1-addRaw", testAddRawReadsItsValueBeforeMovingTheEntity},
+    {"B2-add", testAddReturnsTheLiveComponentAfterCallbacks},
+    {"B2-removed", testCallbacksThatRemoveWhatWasAdded},
+    {"B2-deferred", testDeferredAndRemoveCallbacksFollowTheComponent},
 };
 
 } // namespace

@@ -72,7 +72,9 @@ public:
     // -------------------------------------------------------------------------
     /// Constructs a T from `args` on the entity (assigns it when the entity already has one) and returns
     /// it. The value is built before the entity moves to its new archetype: an argument may refer to a
-    /// component of the world, of this entity included.
+    /// component of the world, of this entity included. The reference returned is read after the
+    /// observers ran; when one of them removed the component or destroyed the entity, it names a slot
+    /// of the world that is not in any entity, as for an entity that is not alive.
     template <typename T, typename... Args>
     auto add(EntityId entity, Args&&... args)
         -> std::conditional_t<std::is_empty_v<std::remove_cvref_t<T>>, void, std::remove_cvref_t<T>&> {
@@ -125,6 +127,8 @@ public:
     // -------------------------------------------------------------------------
     // Raw / dynamic component API (used by CommandBuffer, Prefab, C ABI)
     // -------------------------------------------------------------------------
+    /// `initialData` may point into the world. Returns the component after the observers ran, or
+    /// nullptr when there is none (a tag, an entity that is not alive, an observer that removed it).
     void* addRaw(EntityId entity, ComponentId compId, const void* initialData = nullptr);
     bool addTagRaw(EntityId entity, ComponentId tagOrPairId);
     bool removeRaw(EntityId entity, ComponentId compId);
@@ -326,10 +330,12 @@ private:
         } else {
             *ptr = CleanT(std::forward<Value>(value)...);
         }
-        notifyComponentMutation(entity, info.id, ptr, isNew, true);
-        return *ptr;
+        ptr = static_cast<CleanT*>(notifyComponentMutation(entity, info.id, ptr, isNew, true));
+        return ptr != nullptr ? *ptr : discardSlot<CleanT>();
     }
-    void notifyComponentMutation(EntityId entity, ComponentId compId, void* data, bool isAdd, bool isSet);
+    /// Prefab bookkeeping and observers after a component or a tag was added or set. Returns where the
+    /// data is once they ran, or nullptr when the entity no longer has it (always for a tag).
+    void* notifyComponentMutation(EntityId entity, ComponentId compId, void* data, bool isAdd, bool isSet);
 
     EntityPool entities_;
     ComponentRegistry registry_;

@@ -39,7 +39,10 @@ public:
 
     /// Triggers observers for (event, compId, entity). If deferred_ is true (and event != OnRemove),
     /// queues the event until flush(world). OnRemove always executes before destruction so data is valid.
-    void trigger(World& world, ObserverEvent event, ComponentId compId, EntityId entity, void* data);
+    /// A callback may change the entity: the next ones receive the component where it is by then, and
+    /// are not called once the entity has lost it. Returns whether a callback ran: if so, `data` and
+    /// any other pointer into the chunks may be stale.
+    bool trigger(World& world, ObserverEvent event, ComponentId compId, EntityId entity, void* data);
 
     /// Dispatches all queued deferred observer notifications in deterministic FIFO order.
     void flush(World& world);
@@ -63,6 +66,9 @@ private:
             return static_cast<size_t>(hashCombine64(static_cast<uint64_t>(k.event), k.compId));
         }
     };
+
+    static void dispatch(World& world, const std::vector<Entry>& callbacks, ComponentId compId,
+                         EntityId entity, void* data);
 
     struct PendingEvent {
         ObserverEvent event;

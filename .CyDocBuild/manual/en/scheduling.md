@@ -43,4 +43,4 @@ Canonical ordering makes deferred operations independent of worker completion or
 
 ## Observers {#observers}
 
-`world.onAdd<T>`, `world.onRemove<T>` and `world.onSet<T>` register callbacks for component events. Immediate mode runs with the triggering operation; deferred mode flushes at a synchronization point. Avoid reentrant structural edits in callbacks and keep observer side effects compatible with the host's threading and ordering rules.
+`world.onAdd<T>`, `world.onRemove<T>` and `world.onSet<T>` register callbacks for component events. Immediate mode runs with the triggering operation; deferred mode flushes at a synchronization point. A callback may add or remove components of the entity it receives: the callbacks that follow and the reference returned by `add` name the component where it is by then, and a callback is not called for a component an earlier one removed. References the callback itself holds are stale after such an edit. Keep observer side effects compatible with the host's threading and ordering rules.

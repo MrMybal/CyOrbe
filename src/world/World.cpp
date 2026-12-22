@@ -324,25 +324,43 @@ void* World::prepareAddSlot(EntityId entity, const TypeInfo& info) {
     return dstArch->componentPtr(dstChunk, col, dstRow);
 }
 
-void World::notifyComponentMutation(EntityId entity, ComponentId compId, void* data,
-                                    bool isAdd, bool isSet) {
-    if (!prefabs_.isInternalSyncActive() && !isPairComponentId(compId)) {
+void* World::notifyComponentMutation(EntityId entity, ComponentId compId, void* data,
+                                     bool isAdd, bool isSet) {
+    if (isPairComponentId(compId)) {
+        return data;
+    }
+    // Whatever runs here (an instance that receives the value, an observer) may move the entity.
+    bool mayHaveMoved = false;
+    if (!prefabs_.isInternalSyncActive()) {
         if (prefabOf(entity).isValid()) {
             prefabs_.markOverridden(entity, compId);
         }
         if (static_cast<uint16_t>(entities_.getFlags(entity) & EntityFlag::IsPrefab) != 0u) {
             prefabs_.propagateComponent(*this, entity, compId);
+            mayHaveMoved = true;
         }
     }
+    // False once the entity no longer has the component: the rest of the notification is void.
+    const auto relocate = [&]() -> bool {
+        if (mayHaveMoved) {
+            if (!hasRaw(entity, compId)) {
+                data = nullptr;
+                return false;
+            }
+            data = getMutRawNoOverride(entity, compId);
+            mayHaveMoved = false;
+        }
+        return true;
+    };
 
-    if (!isPairComponentId(compId)) {
-        if (isAdd) {
-            observers_.trigger(*this, ObserverEvent::OnAdd, compId, entity, data);
-        }
-        if (isSet && data != nullptr) {
-            observers_.trigger(*this, ObserverEvent::OnSet, compId, entity, data);
-        }
+    if (isAdd && relocate()) {
+        mayHaveMoved = observers_.trigger(*this, ObserverEvent::OnAdd, compId, entity, data);
     }
+    if (isSet && relocate() && data != nullptr) {
+        mayHaveMoved = observers_.trigger(*this, ObserverEvent::OnSet, compId, entity, data);
+    }
+    (void)relocate();
+    return data;
 }
 
 void* World::addRaw(EntityId entity, ComponentId compId, const void* initialData) {
@@ -382,8 +400,7 @@ void* World::addRaw(EntityId entity, ComponentId compId, const void* initialData
         }
     }
 
-    notifyComponentMutation(entity, compId, slot, isNew, true);
-    return slot;
+    return notifyComponentMutation(entity, compId, slot, isNew, true);
 }
 
 bool World::addTagRaw(EntityId entity, ComponentId tagOrPairId) {

@@ -46,26 +46,44 @@ bool ObserverRegistry::unsubscribe(ObserverHandle handle) {
     return true;
 }
 
-void ObserverRegistry::trigger(World& world, ObserverEvent event, ComponentId compId,
+// Calls each callback with the component where it is at that moment. A callback that adds or removes
+// a component moves the entity to another archetype; one that destroys another entity may move this
+// one within its chunk: the address read before the first callback says nothing about the next.
+void ObserverRegistry::dispatch(World& world, const std::vector<Entry>& callbacks, ComponentId compId,
+                                EntityId entity, void* data) {
+    bool first = true;
+    for (const auto& entry : callbacks) {
+        if (!entry.callback) {
+            continue;
+        }
+        if (!first) {
+            if (!world.hasRaw(entity, compId)) {
+                return;
+            }
+            data = world.getMutRawNoOverride(entity, compId);
+        }
+        first = false;
+        entry.callback(world, entity, data);
+    }
+}
+
+bool ObserverRegistry::trigger(World& world, ObserverEvent event, ComponentId compId,
                                EntityId entity, void* data) {
     const EventKey key{event, compId};
     auto it = listeners_.find(key);
     if (it == listeners_.end() || it->second.empty()) {
-        return;
+        return false;
     }
 
     if (deferred_ && event != ObserverEvent::OnRemove) {
         pending_.push_back(PendingEvent{event, compId, entity});
-        return;
+        return false;
     }
 
     // Snapshot callbacks to remain safe if an observer subscribes/unsubscribes re-entrantly
     const auto snapshot = it->second;
-    for (const auto& entry : snapshot) {
-        if (entry.callback) {
-            entry.callback(world, entity, data);
-        }
-    }
+    dispatch(world, snapshot, compId, entity, data);
+    return true;
 }
 
 void ObserverRegistry::flush(World& world) {
@@ -85,13 +103,8 @@ void ObserverRegistry::flush(World& world) {
         if (it == listeners_.end() || it->second.empty()) {
             continue;
         }
-        void* dataPtr = world.getMutRawNoOverride(ev.entity, ev.compId);
         const auto snapshot = it->second;
-        for (const auto& entry : snapshot) {
-            if (entry.callback) {
-                entry.callback(world, ev.entity, dataPtr);
-            }
-        }
+        dispatch(world, snapshot, ev.compId, ev.entity, world.getMutRawNoOverride(ev.entity, ev.compId));
     }
 }
 
