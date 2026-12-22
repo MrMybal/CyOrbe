@@ -207,6 +207,13 @@ struct ComponentCodec {
     std::function<Status(void* targetPtr, cykive::BitReader&, const cykive::DeltaOptions&)>
         applyBitDelta;
     std::function<std::shared_ptr<void>(const void* srcPtr)> cloneValue;
+    /// Copies a value over one cloneValue made, without allocating a new one. Empty for a type that
+    /// cannot be assigned: the caller clones instead.
+    std::function<void(void* dstPtr, const void* srcPtr)> assignValue;
+    /// Size of a value when two values made of the same bytes are equal (a trivially copyable type),
+    /// else 0. Equal bytes then answer `equals` without calling it; different bytes say nothing
+    /// (padding, +0 and -0) and `equals` decides.
+    size_t bitwiseSize{0};
     std::function<std::shared_ptr<void>()> makeDefault;
     /// Adds the component with the value at `srcPtr`; null for a tag. A data component given null is
     /// added with its default value, and left as it is when the entity already has it.
@@ -352,6 +359,15 @@ public:
             return std::make_shared<CleanT>(*static_cast<const CleanT*>(srcPtr));
         };
 
+        if constexpr (std::is_trivially_copyable_v<CleanT>) {
+            codec.bitwiseSize = sizeof(CleanT);
+        }
+        if constexpr (std::is_copy_assignable_v<CleanT>) {
+            codec.assignValue = [](void* dstPtr, const void* srcPtr) {
+                *static_cast<CleanT*>(dstPtr) = *static_cast<const CleanT*>(srcPtr);
+            };
+        }
+
         codec.makeDefault = []() -> std::shared_ptr<void> {
             return std::make_shared<CleanT>();
         };
@@ -398,6 +414,10 @@ public:
     }
 
     void registerCodec(ComponentCodec codec);
+
+    /// Forgets the codec of one type: a module compiled again while the host runs registers it again,
+    /// perhaps with other fields. False when it was not registered.
+    bool unregisterComponent(ComponentId cid);
 
     [[nodiscard]] const ComponentCodec* findById(ComponentId cid) const noexcept;
     [[nodiscard]] const ComponentCodec* findByName(std::string_view name) const noexcept;

@@ -309,6 +309,17 @@ void PersistenceRegistry::registerCodec(ComponentCodec codec) {
     });
 }
 
+bool PersistenceRegistry::unregisterComponent(ComponentId cid) {
+    const auto it = byId_.find(cid);
+    if (it == byId_.end()) {
+        return false;
+    }
+    std::erase_if(nameToId_, [cid](const auto& named) { return named.second == cid; });
+    std::erase(ordered_, &it->second);
+    byId_.erase(it);
+    return true;
+}
+
 const ComponentCodec* PersistenceRegistry::findById(ComponentId cid) const noexcept {
     if (auto it = byId_.find(cid); it != byId_.end()) {
         return &it->second;

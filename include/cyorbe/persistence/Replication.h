@@ -7,6 +7,7 @@
 #include <memory>
 #include <span>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace cyorbe {
@@ -62,17 +63,52 @@ inline constexpr uint32_t kReplicationPacketMagic = 0x42524F43u;
 /// other version, and the header-less packets of CyOrbe 0.1, are refused (StatusCode::Unsupported).
 inline constexpr uint16_t kReplicationProtocolVersion = 2u;
 
+/// What a replicator carries.
+enum class ReplicationScope : uint8_t {
+    /// The entities that carry ReplicatedTag, named by their NetworkId, with the components registered
+    /// as replicated. The replica is a view of the world: its entities carry ReplicatedTag and
+    /// NetworkId, and no relations.
+    Tagged,
+    /// What a save carries, as deltas: every entity that has a PersistentId, named by it, with every
+    /// registered component, every registered tag and every relation (ChildOf, InSector, InstanceOf,
+    /// the host's own) to an entity that has a PersistentId. The replica is the same world: same stable
+    /// ids, same components, same tags, same relations. Nothing is added to its entities to say that
+    /// they came over the network.
+    /// What a packet does not carry, unlike a save: the flags of the entities, and which components are
+    /// customized on a prefab instance. The values are right, for the server propagates its prefabs
+    /// itself and a replica, whose prefabs do not have EntityFlag::IsPrefab, does not; but a replica
+    /// cannot take over from its server where prefabs are concerned. The live entity of an EntityRef
+    /// is not carried either: it arrives with its persistentId only.
+    WholeWorld,
+};
+
+/// The version written in the packets of the WholeWorld scope. After the two bits per component of an
+/// entity comes one bit, set when its tags or its relations changed, then, when it is set: one bit per
+/// registered tag, the number of relations on 16 bits, and each relation as its id on 32 bits and the
+/// PersistentId of its target on 64 bits. A replicator reads the packets of its own scope only.
+inline constexpr uint16_t kReplicationWholeWorldProtocolVersion = 3u;
+
 /// Per-client acknowledged baseline used by NetworkReplicator to compute compact bit-packed deltas.
 struct ReplicationBaseline {
     struct EntitySnapshot {
         std::unordered_map<ComponentId, std::shared_ptr<void>> components;
+        // The WholeWorld scope, which does not use `components`. The values as (index of the codec
+        // among the data codecs of the registry, value), by index; one byte per registered tag, in the
+        // order of the codecs; the relations as (relation, PersistentId of the target), sorted; the
+        // pass that last saw the entity alive.
+        std::vector<std::pair<uint16_t, std::shared_ptr<void>>> values;
+        std::vector<uint8_t> tags;
+        std::vector<std::pair<RelationId, uint64_t>> relations;
+        uint64_t seenPass{0};
     };
 
     uint64_t lastTick{0};
+    uint64_t pass{0}; ///< Counts the packets built with the WholeWorld scope.
     std::unordered_map<uint64_t, EntitySnapshot> entities; // netId -> last acknowledged component values
 
     void clear() {
         lastTick = 0;
+        pass = 0;
         entities.clear();
     }
 };
@@ -91,24 +127,37 @@ struct ReplicationClientState {
 /// Bit-packed Network Delta-Snapshot encoder/decoder built on CyKive::BitStream + CyKive::DeltaCodec.
 class NetworkReplicator {
 public:
-    explicit NetworkReplicator(const PersistenceRegistry& registry) noexcept : registry_(&registry) {}
+    explicit NetworkReplicator(const PersistenceRegistry& registry,
+                               ReplicationScope scope = ReplicationScope::Tagged) noexcept
+        : registry_(&registry), scope_(scope) {}
 
-    /// Builds a bit-packed delta packet for all entities carrying ReplicatedTag relative to `baseline`,
-    /// and advances `baseline` to the emitted state.
+    [[nodiscard]] ReplicationScope scope() const noexcept { return scope_; }
+
+    /// Builds a bit-packed delta packet for all entities carrying ReplicatedTag (or a PersistentId, with
+    /// the WholeWorld scope) relative to `baseline`, and advances `baseline` to the emitted state: the
+    /// packets of one baseline must all reach the replica, in order.
     [[nodiscard]] Expected<std::vector<uint8_t>> buildDeltaSnapshot(
         const World& world,
         ReplicationBaseline& baseline,
         uint64_t serverTick) const;
 
     /// Applies a bit-packed delta packet onto `clientWorld`, spawning/destroying entities and
-    /// patching changed fields via CyKive::DeltaCodec.
+    /// patching changed fields via CyKive::DeltaCodec. With the WholeWorld scope the world must hold
+    /// nothing but what this replicator put in it.
+    /// After a failure part of the packet may be in the world, and `clientState` no longer tells what it
+    /// holds: empty both, and ask for a packet built from an empty baseline.
     [[nodiscard]] Status applyDeltaSnapshot(
         World& clientWorld,
         std::span<const uint8_t> packetBytes,
         ReplicationClientState& clientState) const;
 
 private:
+    /// buildDeltaSnapshot for the WholeWorld scope.
+    [[nodiscard]] Expected<std::vector<uint8_t>> buildWholeWorld(const World& world, ReplicationBaseline& baseline,
+                                                                 uint64_t serverTick) const;
+
     const PersistenceRegistry* registry_{nullptr};
+    ReplicationScope scope_{ReplicationScope::Tagged};
 };
 
 /// Deterministic World Rollback ring buffer for predictive netcode (e.g. paired with Cyphys).

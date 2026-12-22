@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 #include <span>
 #include <string>
 #include <string_view>
@@ -763,6 +764,136 @@ void testNaNKeepsItsBits() {
     CHECK(bitsOf(world.get<Reading>(other)) == bits);
 }
 
+// A1: a server and its replica of the whole world.
+struct Mirror {
+    cyorbe::PersistenceRegistry registry = [] {
+        cyorbe::PersistenceRegistry r = makeSaveRegistry();
+        r.registerTag<Stunned>("test.Stunned");
+        return r;
+    }();
+    cyorbe::NetworkReplicator replicator{registry, cyorbe::ReplicationScope::WholeWorld};
+    cyorbe::ReplicationBaseline baseline;
+    cyorbe::ReplicationClientState client;
+    cyorbe::World server, replica;
+    uint64_t tick{0};
+    size_t bytes{0}; // of the last packet
+
+    cyorbe::EntityId spawnNamed(uint64_t id, int32_t points) {
+        const auto e = server.createEntity();
+        server.add<cyorbe::PersistentId>(e, id);
+        server.add<Life>(e, points);
+        return e;
+    }
+    cyorbe::EntityId local(uint64_t id) {
+        const auto it = client.netToLocal.find(id);
+        return it != client.netToLocal.end() ? it->second : cyorbe::EntityId::null();
+    }
+    bool send() {
+        const auto packet = replicator.buildDeltaSnapshot(server, baseline, ++tick);
+        CHECK(packet.ok());
+        bytes = packet.value().size();
+        return replicator.applyDeltaSnapshot(replica, packet.value(), client).ok();
+    }
+    // Every entity with its components, its tags and its relations, by persistent id.
+    std::string describe(cyorbe::World& world) {
+        std::map<uint64_t, std::string> lines;
+        world.query<cyorbe::Read<cyorbe::PersistentId>>().each([&](cyorbe::EntityId e, const cyorbe::PersistentId& id) {
+            std::string& line = lines[id.uuid];
+            if (const auto* life = world.get<Life>(e)) {
+                line += " life " + std::to_string(life->points);
+            }
+            if (const auto* title = world.get<Title>(e)) {
+                line += " title " + title->text;
+            }
+            line += world.has<Stunned>(e) ? " stunned" : "";
+            for (const cyorbe::Pair& link : world.relations().allOutgoing(e)) {
+                line += " " + std::to_string(link.relation) + ">" + std::to_string(world.get<cyorbe::PersistentId>(link.target)->uuid);
+            }
+        });
+        std::string all;
+        for (const auto& [id, line] : lines) {
+            all += std::to_string(id) + ":" + line + "\n";
+        }
+        return all;
+    }
+    bool same() { return server.entityCount() == replica.entityCount() && describe(server) == describe(replica); }
+};
+
+void testWholeWorldReplica() {
+    Mirror m;
+    const auto a = m.spawnNamed(1u, 10), b = m.spawnNamed(2u, 20), c = m.spawnNamed(3u, 30);
+    m.server.add<Title>(b, Title{"b"});
+    m.server.add<Stunned>(c);
+    m.server.addRelation<cyorbe::ChildOf>(b, a);
+    m.server.addRelation<cyorbe::ChildOf>(a, c); // to one that comes later in the packet
+    CHECK(m.send() && m.same());
+    CHECK(m.send() && m.same());
+    const size_t nothing = m.bytes;
+    CHECK(nothing < 24u); // nothing changed: a header
+
+    m.server.set<Life>(a, Life{11});
+    m.server.remove<Title>(b);
+    m.server.add<Title>(c, Title{"c"});
+    m.server.remove<Stunned>(c);
+    m.server.add<Stunned>(b);
+    CHECK(m.send() && m.same());
+
+    // c > a > b becomes b > a > c.
+    m.server.removeRelation<cyorbe::ChildOf>(b, a);
+    m.server.removeRelation<cyorbe::ChildOf>(a, c);
+    m.server.addRelation<cyorbe::ChildOf>(c, a);
+    m.server.addRelation<cyorbe::ChildOf>(a, b);
+    CHECK(m.send() && m.same());
+
+    m.server.destroyEntity(c);
+    m.spawnNamed(4u, 40);
+    CHECK(m.send() && m.same());
+
+    // The two scopes do not read each other.
+    const cyorbe::NetworkReplicator tagged(m.registry);
+    cyorbe::ReplicationBaseline fresh;
+    cyorbe::ReplicationClientState state;
+    cyorbe::World other;
+    const auto packet = m.replicator.buildDeltaSnapshot(m.server, fresh, 1u);
+    CHECK(packet.ok() && tagged.applyDeltaSnapshot(other, packet.value(), state).code == cyorbe::StatusCode::Unsupported);
+    CHECK(other.entityCount() == 0u);
+}
+
+// A1: the replica of a customized prefab instance stays that of the server's.
+void testWholeWorldReplicaOfPrefabs() {
+    Mirror m;
+    const auto prefab = m.server.createPrefab();
+    m.server.add<Life>(prefab, 100);
+    const auto custom = m.server.instantiatePrefab(prefab), plain = m.server.instantiatePrefab(prefab);
+    m.server.add<cyorbe::PersistentId>(prefab, 50u); // after its instances, in the order of the packet
+    m.server.add<cyorbe::PersistentId>(custom, 51u);
+    m.server.add<cyorbe::PersistentId>(plain, 5u);
+    m.server.set<Life>(custom, Life{55});
+    m.server.add<Title>(custom, Title{"own"});
+    m.server.remove<Title>(custom); // customized: it has none
+    CHECK(m.send() && m.same());
+    m.server.set<Life>(prefab, Life{120});
+    m.server.add<Title>(prefab, Title{"of the prefab"});
+    m.server.add<Stunned>(prefab);
+    CHECK(m.server.get<Life>(custom)->points == 55 && !m.server.has<Title>(custom) && m.server.has<Title>(plain));
+    CHECK(m.send() && m.same());
+    m.server.remove<Life>(prefab);
+    CHECK(m.server.has<Life>(custom) && !m.server.has<Life>(plain));
+    CHECK(m.send() && m.same());
+}
+
+// A1: a codec is forgotten, and its name can be another type's.
+void testCodecIsForgotten() {
+    cyorbe::PersistenceRegistry registry = makeSaveRegistry();
+    const auto id = cyorbe::componentIdOf<Life>();
+    const size_t count = registry.orderedCodecs().size();
+    CHECK(registry.unregisterComponent(id) && !registry.unregisterComponent(id));
+    CHECK(registry.findById(id) == nullptr && registry.findByName("test.Life") == nullptr);
+    CHECK(registry.orderedCodecs().size() == count - 1u);
+    registry.registerTag<ShieldTag>("test.Life");
+    CHECK(registry.findByName("test.Life") != nullptr && registry.orderedCodecs().size() == count);
+}
+
 struct OtherLife {
     int points{0};
 };
@@ -800,6 +931,9 @@ constexpr TestCase kCases[] = {
     {"C2-tag", testTagBecameData},
     {"C3-unknown", testUnknownTypesAreNamed},
     {"C4-nan", testNaNKeepsItsBits},
+    {"A1-whole", testWholeWorldReplica},
+    {"A1-prefabs", testWholeWorldReplicaOfPrefabs},
+    {"A1-codec", testCodecIsForgotten},
 };
 
 } // namespace
