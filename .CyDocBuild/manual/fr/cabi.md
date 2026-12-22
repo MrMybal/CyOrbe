@@ -4,7 +4,7 @@ title: Utiliser l'interface C
 description: Enregistrez les composants dynamiques et exposez CyOrbe à un hôte FFI.
 section: Intégration
 order: 40
-sourceRevision: 1
+sourceRevision: 2
 ---
 
 ## Compiler et lier {#link}
@@ -31,7 +31,7 @@ int main(void) {
 }
 ```
 
-Cet exemple utilise une structure POD de trois doubles alignée sur huit octets. Employez la taille et l'alignement réels de votre propre disposition ABI. Enregistrez une taille nulle pour un tag.
+Cet exemple utilise une structure POD de trois doubles alignée sur huit octets. Employez la taille et l'alignement réels de votre propre disposition ABI. Enregistrez une taille nulle pour un tag. Un nom déjà connu avec une autre taille donne `CYORBE_COMPONENT_NULL`.
 
 ## Identifiants et rappels {#handles}
 

@@ -4,7 +4,7 @@ title: Entités, composants et stockage
 description: Gérez les identifiants d'entités et le cycle de vie des composants dans les archétypes alignés.
 section: Monde et données
 order: 10
-sourceRevision: 1
+sourceRevision: 2
 ---
 
 ## Cycle de vie des entités {#lifetime}
@@ -21,7 +21,7 @@ Incluez `cyorbe/CyOrbe.h` pour accéder à Core. `World::createEntity()` renvoie
 | `world.set<T>(entity, value)` | Affecte une valeur via l'API du monde |
 | `world.remove<T>(entity)` | Retire le composant |
 
-Les types de composants vides servent de tags : ils participent aux filtres sans colonne de données. Les composants non triviaux utilisent les opérations de construction et destruction pendant les déplacements du stockage. Gardez les noms et identifiants de composants stables lorsqu'ils participent aux contrats de persistance ou d'intégration.
+Les types de composants vides servent de tags : ils participent aux filtres sans colonne de données. Les composants non triviaux utilisent les opérations de construction et destruction pendant les déplacements du stockage. Un type déplaçable mais non copiable a sa valeur par défaut sur les instances de prefab et les clones. Deux types C++ ne peuvent pas partager un nom dans un monde : le second enregistrement arrête le programme. Un type se renomme avec `ComponentTraits<T>::kCustomName`. Gardez les noms et identifiants de composants stables lorsqu'ils participent aux contrats de persistance ou d'intégration.
 
 ## Archétypes et chunks {#storage}
 

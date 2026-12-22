@@ -15,7 +15,7 @@ Après l'[installation de CyOrbe](doc:build#standalone), utilisez ce `CMakeLists
 ```cmake
 cmake_minimum_required(VERSION 3.24)
 project(MySimulation LANGUAGES CXX)
-find_package(CyOrbe 0.4 CONFIG REQUIRED)
+find_package(CyOrbe 0.5 CONFIG REQUIRED)
 add_executable(MySimulation main.cpp)
 target_link_libraries(MySimulation PRIVATE CyOrbe::Core)
 ```
@@ -27,7 +27,7 @@ cmake -S . -B build "-DCMAKE_PREFIX_PATH=/path/to/CyOrbe/build/install;/path/to/
 cmake --build build
 ```
 
-Choisissez `CyOrbe::Core` pour la couche monde, `CyOrbe::CAbi` pour un hôte C et `CyOrbe::CyKive` pour la persistance. `CyOrbe::CyOrbe` regroupe les modules activés. Le paquet exporté résout CySkalyr 0.12.1 (et, par lui, CySokl 0.4.0) : leurs préfixes doivent aussi être détectables, de même que celui de CyKive pour une installation avec persistance. Lier `CyOrbe::Core` donne à vos cibles le C++20, les en-têtes de CySkalyr et, avec GCC et Clang, `-ffp-contract=off`.
+Choisissez `CyOrbe::Core` pour la couche monde, `CyOrbe::CAbi` pour un hôte C et `CyOrbe::CyKive` pour la persistance. `CyOrbe::CyOrbe` regroupe les modules activés. Le paquet exporté résout CySkalyr 0.12.1 et CySokl 0.5.0 : leurs préfixes doivent aussi être détectables, de même que celui de CyKive pour une installation avec persistance. Lier `CyOrbe::Core` donne à vos cibles le C++20, les en-têtes de CySkalyr et, avec GCC et Clang, `-ffp-contract=off`.
 
 ## Raccorder les services de l'hôte {#services}
 

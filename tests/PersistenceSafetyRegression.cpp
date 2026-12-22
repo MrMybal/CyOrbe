@@ -47,7 +47,6 @@ struct Link {
 
 struct Owns {
     static constexpr cyorbe::RelationId id = cyorbe::stableRelationId("test.Owns");
-    static constexpr std::string_view name = "test.Owns";
 };
 
 } // namespace

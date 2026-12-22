@@ -12,7 +12,7 @@ sourceRevision: 3
 
 Utilisez un compilateur C++20 et CMake 3.24 ou ultérieur. Les presets `debug`, `release`, `asan` et `shared` utilisent Ninja et activent les tests, exemples et mesures. Sous Windows, utilisez un terminal développeur Visual Studio donnant accès à MSVC. Python est facultatif pour les scripts. La configuration par défaut ne télécharge aucune dépendance. Le suivi optionnel peut récupérer CyInsightLib.
 
-CyOrbe a besoin de deux bibliothèques Cyngine, à installer d'abord : **CySokl 0.4.0** (socle) et **CySkalyr 0.12.1** (maths). Installez chacune avec son propre `python scripts/build.py --install-prefix build/install` (ajoutez `--shared --install-prefix build/install-shared` pour la variante partagée). Ne compilez jamais le code qui utilise CyOrbe avec `-ffast-math`, `/fp:fast` ou `-march=native`.
+CyOrbe a besoin de deux bibliothèques Cyngine, à installer d'abord : **CySokl 0.5.0** (socle) et **CySkalyr 0.12.1** (maths). Installez chacune avec son propre `python scripts/build.py --install-prefix build/install` (ajoutez `--shared --install-prefix build/install-shared` pour la variante partagée). Ne compilez jamais le code qui utilise CyOrbe avec `-ffast-math`, `/fp:fast` ou `-march=native`.
 
 ## Compiler la bibliothèque {#standalone}
 
@@ -44,9 +44,9 @@ Remplacez `<abs>` par le chemin absolu du dossier qui contient les dépôts CySk
 
 ## Activer la persistance {#cykive}
 
-`CyOrbe::CyKive` exige **CyKive 0.5.0 ou ultérieur, construit avec son adaptateur CySkalyr** (`CYKIVE_WITH_CYSKALYR=ON` : cible `CyKive::CySkalyr`, en-tête `cykive/reflect/CySkalyrAdapters.h`). Cet en-tête contient les seuls `cykive::TypeSchema` des types CySkalyr (`CySkalyr.DVec3`, `CySkalyr.DQuat`, `CySkalyr.SectorCoord`, version 1) : CyOrbe n'en spécialise jamais lui-même. CMake vérifie la cible et la forme canonique par une compilation d'essai ; sans elles, `-DCYORBE_ENABLE_CYKIVE=ON` s'arrête en donnant la raison et `AUTO` avertit et ne construit que Core et CAbi. `CyOrbe.FormatBytesRegression` compare chaque format à `tests/data/format-v2` (enregistré avec CyKive 0.3.0, mêmes octets sous Windows, Linux et Android).
+`CyOrbe::CyKive` exige **CyKive 0.6.0 ou ultérieur, construit avec son adaptateur CySkalyr** (`CYKIVE_WITH_CYSKALYR=ON` : cible `CyKive::CySkalyr`, en-tête `cykive/reflect/CySkalyrAdapters.h`). Cet en-tête contient les seuls `cykive::TypeSchema` des types CySkalyr (`CySkalyr.DVec3`, `CySkalyr.DQuat`, `CySkalyr.SectorCoord`, version 1) : CyOrbe n'en spécialise jamais lui-même. CMake vérifie la cible et la forme canonique par une compilation d'essai ; sans elles, `-DCYORBE_ENABLE_CYKIVE=ON` s'arrête en donnant la raison et `AUTO` avertit et ne construit que Core et CAbi. `CyOrbe.FormatBytesRegression` compare chaque format à `tests/data/format-v2` (enregistré avec CyKive 0.3.0, mêmes octets sous Windows, Linux et Android).
 
-Installez d'abord CyKive 0.5.0 ou ultérieur, construit avec `-DCYKIVE_WITH_CYSKALYR=ON`. Avec les dossiers voisins utilisés dans les exemples :
+Installez d'abord CyKive 0.6.0 ou ultérieur, construit avec `-DCYKIVE_WITH_CYSKALYR=ON`. Avec les dossiers voisins utilisés dans les exemples :
 
 ```sh
 cmake --preset release -DCYORBE_ENABLE_CYKIVE=ON "-DCMAKE_PREFIX_PATH=<abs>/CySkalyr/build/install;<abs>/CySokl/build/install;../CyKive/build/install"

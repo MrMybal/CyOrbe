@@ -5,7 +5,7 @@ description: Connect entities, propagate transforms and manage inherited compone
 section: World and data
 parent: entities
 order: 12
-revision: 2
+revision: 3
 ---
 
 ## Built-in relations {#relations}

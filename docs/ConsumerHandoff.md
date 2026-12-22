@@ -2,16 +2,16 @@
 
 ## 1. Status
 
-- **Version**: `0.4.0` — built on CySkalyr 0.12.1 and CySokl 0.4.0 (see [VERSION.md](../VERSION.md) for what changed since 0.1.0)
+- **Version**: `0.5.0` — built on CySkalyr 0.12.1 and CySokl 0.5.0 (see [VERSION.md](../VERSION.md) for what changed since 0.1.0)
 - **Exported Targets**:
   - `CyOrbe::Core` — C++20 static library (`cyorbe_core.lib`); links `CySkalyr::CySkalyr` publicly (which brings `CySokl::CySokl`, C++20 and `-ffp-contract=off` for GCC / Clang)
   - `CyOrbe::CAbi` — pure C99/C11 ABI static library (`cyorbe_cabi.lib`)
-  - `CyOrbe::CyKive` — requires CyKive 0.5.0+ built with its CySkalyr adapter (`CyKive::CySkalyr`, see [VERSION.md](../VERSION.md)); persistence, migrations, Prefab `DeltaCodec` overrides, async LWC `SectorStreamer`, bit-packed `NetworkReplicator` & `RollbackBuffer` (`cyorbe_cykive.lib`, links `CyKive::CyKive`)
+  - `CyOrbe::CyKive` — requires CyKive 0.6.0+ built with its CySkalyr adapter (`CyKive::CySkalyr`, see [VERSION.md](../VERSION.md)); persistence, migrations, Prefab `DeltaCodec` overrides, async LWC `SectorStreamer`, bit-packed `NetworkReplicator` & `RollbackBuffer` (`cyorbe_cykive.lib`, links `CyKive::CyKive`)
   - `CyOrbe::CyOrbe` — umbrella target linking `Core` + `CAbi` (+ `CyKive` when enabled)
 
 ## 2. Consuming via CMake (`find_package`)
 
-Build and install CyOrbe (Release, with `CyKive`); the script builds CySokl 0.4.0, CySkalyr 0.12.1 and CyKive 0.5.0 from the latest commit of the sibling checkouts into `build/deps/windows-release/prefix` (`linux-release` on Linux), which your consumer also puts on `CMAKE_PREFIX_PATH` (or use their own installed packages, of the same versions):
+Build and install CyOrbe (Release, with `CyKive`); the script builds CySokl 0.5.0, CySkalyr 0.12.1 and CyKive 0.6.0 from the latest commit of the sibling checkouts into `build/deps/windows-release/prefix` (`linux-release` on Linux), which your consumer also puts on `CMAKE_PREFIX_PATH` (or use their own installed packages, of the same versions):
 
 ```bash
 python scripts/build.py --preset release --install --install-prefix build/install   # builds ../CySokl, ../CySkalyr, ../CyKive from their latest commit
@@ -20,7 +20,7 @@ python scripts/build.py --preset release --install --install-prefix build/instal
 In your consumer `CMakeLists.txt`:
 
 ```cmake
-find_package(CyOrbe 0.4 CONFIG REQUIRED)   # finds CySkalyr 0.12.1 and CySokl 0.4.0 itself
+find_package(CyOrbe 0.5 CONFIG REQUIRED)   # finds CySkalyr 0.12.1 and CySokl 0.5.0 itself
 
 # C++20 engine pillars (Cyveyl, Cyphys, CyDSP, CyGameSDK)
 target_link_libraries(MyEngineModule PRIVATE CyOrbe::Core)
@@ -41,6 +41,13 @@ Pass `-DCMAKE_PREFIX_PATH="<path-to-CyOrbe>/build/install;<path-to-CySkalyr>/bui
 - Sectors: `cyskalyr::SectorCoord` (i64 x 3); `SectorManager` uses `cyskalyr::sectorOf` with 65 536 cm cubes by default.
 - Formats: world documents (`kWorldFormatVersion` 2), prefab override patches (`kPrefabOverridePatchVersion` 2) and replication packets (`kReplicationProtocolVersion` 2) refuse every other version with `StatusCode::Unsupported`; data of CyOrbe 0.1 must be exported again.
 - Determinism: do not compile code that uses CyOrbe with fast-math, `/fp:fast` or `-march=native`.
+
+## 2c. Moving from 0.4 to 0.5
+
+- **Compile errors:** `registerComponent<T>("name")` and `TypeInfo::make<T>("name")` no longer take a name: specialise `ComponentTraits<T>::kCustomName`. `ObserverRegistry::trigger` and `registerTypeInfo` changed their signatures; code that only goes through `World` does not see it.
+- **Calls that now refuse:** `addRelation` with `ChildOf` when it would close a cycle (`false`); two C++ types of one name in a world (the program stops); `addTagRaw` with the id of a component that has data (`false`); `saveSector` when a relation leaves the sector towards an entity that has no `PersistentId` and no place in the table (`InvalidState`); `mergeReadySectors` for a sector whose entities are there already (`AlreadyExists`); `RollbackBuffer::restoreTick` when it cannot restore the state (`InvalidState`).
+- **Values that change:** the world tick advances after each stage of the scheduler, no longer once per run, so the tick stored in a save is higher; `stateHash64()` no longer counts padding bytes. Do not compare either with values recorded by 0.4.
+- **Files:** world documents, prefab assets and prefab patches of 0.2 to 0.4 are read. Scenes with customized prefab instances should be saved again: before 0.5 the list of what is customized was not in the file. The replication packets of 0.4 are read too, unless the registry has a tag registered as replicated; 0.4 was not checked against those of 0.5, whose deltas have another header (CyKive 0.6.0): update the server and the clients together.
 
 ## 3. Recommended Integration Patterns
 

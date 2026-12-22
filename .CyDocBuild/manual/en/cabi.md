@@ -4,7 +4,7 @@ title: Use the C interface
 description: Register dynamic components and expose CyOrbe to an FFI host.
 section: Integration
 order: 40
-revision: 1
+revision: 2
 ---
 
 ## Build and link {#link}
@@ -31,7 +31,7 @@ int main(void) {
 }
 ```
 
-This example uses a POD struct of three doubles with an eight-byte alignment. Use the actual size and alignment for your own ABI layout. Register a size of zero for a tag.
+This example uses a POD struct of three doubles with an eight-byte alignment. Use the actual size and alignment for your own ABI layout. Register a size of zero for a tag. A name that is known already with another size gives `CYORBE_COMPONENT_NULL`.
 
 ## Handles and callbacks {#handles}
 

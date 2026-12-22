@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(CyOrbe
-    VERSION 0.4.0
+    VERSION 0.5.0
     DESCRIPTION "Data-oriented C++20 Entity Component System and World Manager for Cyngine"
     LANGUAGES CXX C
 )

@@ -1,9 +1,9 @@
 # CyOrbe Architecture
 
-CyOrbe is structured as a layered set of static CMake libraries with strict dependency boundaries. Its maths come from CySkalyr 0.12.1, the maths library shared by every Cyngine library (which itself builds on CySokl 0.4.0):
+CyOrbe is structured as a layered set of static CMake libraries with strict dependency boundaries. Its maths come from CySkalyr 0.12.1, the maths library shared by every Cyngine library (which itself builds on CySokl 0.5.0):
 
 ```text
-                 CySokl 0.4.0  ->  CySkalyr 0.12.1  (types, conventions, deterministic results)
+                 CySokl 0.5.0  ->  CySkalyr 0.12.1  (types, conventions, deterministic results)
                                      |
                        CyOrbe::Core (C++20 STL + CySkalyr::CySkalyr)
                       /       |        |        |        \

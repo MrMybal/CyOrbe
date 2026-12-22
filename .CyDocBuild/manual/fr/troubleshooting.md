@@ -9,7 +9,7 @@ sourceRevision: 2
 
 ## CMake ne trouve pas CyOrbe ou CyKive {#packages}
 
-Faites pointer `CMAKE_PREFIX_PATH` vers un préfixe d'installation, pas vers les sources ni un fichier de bibliothèque. Vérifiez la présence de `lib/cmake/CyOrbe/CyOrbeConfig.cmake`. Ajoutez aussi les préfixes de CySkalyr et CySokl (et celui de CyKive pour une installation avec persistance) dans une liste entre guillemets séparée par des points-virgules. Un message qui cite `CySkalyr` ou `CySokl` signale un préfixe absent ou trop ancien (CySkalyr 0.12.1 et CySokl 0.4.0 sont nécessaires). Si la persistance est inutile, configurez CyOrbe avec `CYORBE_ENABLE_CYKIVE=OFF` et installez cette compilation.
+Faites pointer `CMAKE_PREFIX_PATH` vers un préfixe d'installation, pas vers les sources ni un fichier de bibliothèque. Vérifiez la présence de `lib/cmake/CyOrbe/CyOrbeConfig.cmake`. Ajoutez aussi les préfixes de CySkalyr et CySokl (et celui de CyKive pour une installation avec persistance) dans une liste entre guillemets séparée par des points-virgules. Un message qui cite `CySkalyr` ou `CySokl` signale un préfixe absent ou trop ancien (CySkalyr 0.12.1 et CySokl 0.5.0 sont nécessaires). Si la persistance est inutile, configurez CyOrbe avec `CYORBE_ENABLE_CYKIVE=OFF` et installez cette compilation.
 
 Le résultat attendu est la résolution des cibles exportées par `find_package` et une édition de liens réussie sans énumérer manuellement leurs bibliothèques d'implémentation.
 

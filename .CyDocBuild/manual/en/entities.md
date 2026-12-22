@@ -4,7 +4,7 @@ title: Entities, components and storage
 description: Manage entity handles and component lifetimes in aligned archetype storage.
 section: World and data
 order: 10
-revision: 1
+revision: 2
 ---
 
 ## Entity lifetime {#lifetime}
@@ -21,7 +21,7 @@ Include `cyorbe/CyOrbe.h` for the Core interface. `World::createEntity()` return
 | `world.set<T>(entity, value)` | Assign a value through the world API |
 | `world.remove<T>(entity)` | Remove the component |
 
-Empty component types act as tags: they participate in matching without a payload column. Non-trivial components use construction/destruction operations during storage movement. Keep component names and IDs stable when they participate in persistence or integration contracts.
+Empty component types act as tags: they participate in matching without a payload column. Non-trivial components use construction/destruction operations during storage movement. A type that can be moved but not copied has its default value on prefab instances and clones. Two C++ types cannot share one name in a world: the second registration stops the program. A type is renamed through `ComponentTraits<T>::kCustomName`. Keep component names and IDs stable when they participate in persistence or integration contracts.
 
 ## Archetypes and chunks {#storage}
 

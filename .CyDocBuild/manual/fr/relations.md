@@ -5,7 +5,7 @@ description: Reliez les entités, propagez les transformations et gérez les val
 section: Monde et données
 parent: entities
 order: 12
-sourceRevision: 2
+sourceRevision: 3
 ---
 
 ## Relations natives {#relations}
@@ -17,7 +17,7 @@ sourceRevision: 2
 | `InSector` | Oui | Retrait de la relation | Oui |
 | `InLocalGrid` | Oui | Retrait de la relation | Oui |
 
-`world.addRelation<cyorbe::ChildOf>(child, parent)` rattache un enfant à son parent. Les relations personnalisées utilisent `stableRelationId("game.Targets")` et `world.registerRelation(id, policy)`. Choisissez `OnDeleteTarget::Cascade`, `Remove` ou `Keep` selon votre modèle de propriété. Une relation fragmentante participe au partitionnement du stockage ; une relation non fragmentante ne crée pas une disposition distincte de composants pour chaque cible.
+`world.addRelation<cyorbe::ChildOf>(child, parent)` rattache un enfant à son parent, et rend `false` si une entité devenait ainsi son propre ancêtre. Les relations personnalisées utilisent `stableRelationId("game.Targets")` et `world.registerRelation(id, policy)`. Choisissez `OnDeleteTarget::Cascade`, `Remove` ou `Keep` selon votre modèle de propriété. Une relation fragmentante participe au partitionnement du stockage ; une relation non fragmentante ne crée pas une disposition distincte de composants pour chaque cible.
 
 ## Hiérarchie des transformations {#transforms}
 
