@@ -31,6 +31,14 @@ struct SerializedEntityRecord {
     std::vector<SerializedRelationRecord> relations;
 };
 
+// What is customized on a prefab instance (PrefabManager), by component type name. It is written as
+// one more component record under a reserved name, and only for the entities that have such a list: a
+// document without any keeps its bytes, and a reader that does not know the name skips the record.
+struct SerializedOverrides {
+    std::vector<std::string> components;
+};
+constexpr std::string_view kOverridesRecordName = "cyorbe.PrefabOverrides";
+
 struct WorldBinaryDocument {
     uint32_t formatVersion{kWorldFormatVersion};
     uint64_t worldTick{1};
@@ -66,6 +74,14 @@ struct TypeSchema<cyorbe::SerializedComponentRecord> {
         s.template field<2>("isTag", &cyorbe::SerializedComponentRecord::isTag).defaultValue(false);
         s.template field<3>("payload", &cyorbe::SerializedComponentRecord::payload);
     }
+};
+
+template <>
+struct TypeSchema<cyorbe::SerializedOverrides> {
+    static constexpr std::string_view kTypeName = "cyorbe.SerializedOverrides";
+    static constexpr SchemaVersion kVersion = 1;
+
+    static void describe(auto& s) { s.template field<1>("components", &cyorbe::SerializedOverrides::components); }
 };
 
 template <>
@@ -397,6 +413,31 @@ private:
     std::unordered_map<uint64_t, std::vector<SerializedRelationRecord>> unresolved_;
 };
 
+// The type names of what is customized on `e`, sorted. Components that are not registered are not
+// saved, nor is the fact that they are customized.
+[[nodiscard]] std::vector<std::string> overridesToSave(const World& world, EntityId e, const PersistenceRegistry& registry) {
+    std::vector<std::string> names;
+    for (ComponentId cid : world.prefabs().overriddenComponents(e)) {
+        if (const ComponentCodec* codec = registry.findById(cid)) {
+            names.push_back(codec->typeName);
+        }
+    }
+    std::sort(names.begin(), names.end());
+    return names;
+}
+
+// Once everything is loaded: the relation to the prefab comes after the values, which were then not
+// noted as customized, and the resolution of the references notes what it writes.
+void loadOverrides(World& world, EntityId e, const std::vector<std::string>& names, const PersistenceRegistry& registry) {
+    std::vector<ComponentId> components;
+    for (const std::string& name : names) {
+        if (const ComponentCodec* codec = registry.findByName(name)) {
+            components.push_back(codec->componentId);
+        }
+    }
+    world.prefabs().setOverriddenComponents(e, components);
+}
+
 // Makes the relation, or reports it when its target is not there.
 void loadRelation(World& world, EntityId source, RelationId relation, uint64_t targetPersistentId,
                   const EntityRemapContext& remap, const WorldLoadOptions& opts) {
@@ -474,6 +515,16 @@ Expected<std::vector<uint8_t>> WorldSerializer::saveBinary(
             }
         }
 
+        if (SerializedOverrides overrides{overridesToSave(world, e, *registry_)}; !overrides.components.empty()) {
+            cykive::BinaryWriter writer(wOpts);
+            if (cykive::Status st = writer.writeStruct(overrides); !st) {
+                return Status::error(StatusCode::InternalError, st.toString());
+            }
+            SerializedComponentRecord record{};
+            record.typeName = kOverridesRecordName;
+            record.payload = writer.takeBuffer();
+            rec.components.push_back(std::move(record));
+        }
         rec.relations = relations.of(e);
         doc.entities.push_back(std::move(rec));
     }
@@ -531,11 +582,19 @@ Status WorldSerializer::loadBinary(
     }
 
     // Pass 2: decode all components (running CyKive::MigrationRegistry automatically)
+    std::vector<SerializedOverrides> overrides(doc.entities.size());
     for (size_t i = 0; i < doc.entities.size(); ++i) {
         const auto& rec = doc.entities[i];
         const EntityId e = createdEntities[i];
 
         for (const auto& compRec : rec.components) {
+            if (compRec.typeName == kOverridesRecordName) {
+                cykive::BinaryReader reader(compRec.payload, rOpts);
+                if (cykive::Status st = reader.readStruct(overrides[i]); !st) {
+                    return Status::error(StatusCode::InvalidState, st.toString());
+                }
+                continue;
+            }
             const ComponentCodec* codec = registry_->findByName(compRec.typeName);
             if (codec == nullptr) {
                 continue;
@@ -576,6 +635,11 @@ Status WorldSerializer::loadBinary(
                 codec->remapAfterLoad(world, e, remap);
             }
         }
+    }
+
+    // Pass 5: what is customized on the prefab instances
+    for (size_t i = 0; i < doc.entities.size(); ++i) {
+        loadOverrides(world, createdEntities[i], overrides[i].components, *registry_);
     }
 
     return Status::success();
@@ -647,6 +711,13 @@ Expected<std::string> WorldSerializer::saveJson(
 
         entObj["components"] = cykive::JsonValue(std::move(compsObj));
         entObj["tags"] = cykive::JsonValue(std::move(tagsArr));
+        if (std::vector<std::string> names = overridesToSave(world, e, *registry_); !names.empty()) {
+            cykive::JsonArray overridesArr;
+            for (std::string& name : names) {
+                overridesArr.push_back(cykive::JsonValue(std::move(name)));
+            }
+            entObj["prefabOverrides"] = cykive::JsonValue(std::move(overridesArr));
+        }
 
         cykive::JsonArray relsArr;
         const std::vector<SerializedRelationRecord> rels = relations.of(e);
@@ -828,6 +899,20 @@ Status WorldSerializer::loadJson(
                 }
             }
         }
+    }
+
+    // Pass 5: what is customized on the prefab instances
+    for (size_t i = 0; i < entArr.size(); ++i) {
+        const auto& eObj = *entArr[i].asObject();
+        std::vector<std::string> names;
+        if (auto oit = eObj.find("prefabOverrides"); oit != eObj.end() && oit->second.isArray()) {
+            for (const auto& value : *oit->second.asArray()) {
+                if (const auto* name = value.asString()) {
+                    names.push_back(*name);
+                }
+            }
+        }
+        loadOverrides(world, createdEntities[i], names, *registry_);
     }
 
     return Status::success();

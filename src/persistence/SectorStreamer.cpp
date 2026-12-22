@@ -336,6 +336,13 @@ Expected<uint32_t> SectorStreamer::mergeSingleSector(
         }
     }
 
+    // What is customized on the prefab instances (noted by the loader; pass 3 keeps it).
+    for (const auto& [srcEnt, dstEnt] : mergedPairs) {
+        if (const auto overrides = src.prefabs().overriddenComponents(srcEnt); !overrides.empty()) {
+            targetWorld.prefabs().setOverriddenComponents(dstEnt, overrides);
+        }
+    }
+
     // The relations that leave the sector: their target is known once the whole batch is merged
     // (resolvePendingRelations).
     for (const UnresolvedRelation& link : staged.unresolvedRelations) {
@@ -465,6 +472,7 @@ Expected<uint32_t> SectorStreamer::mergeReadySectors(
             if (!dstLoc.isValid()) {
                 continue;
             }
+            const std::vector<ComponentId> overrides = targetWorld.prefabs().overriddenComponents(dstEnt);
             for (ComponentId cid : dstLoc.archetype->signature().ids) {
                 if (isPairComponentId(cid)) {
                     continue;
@@ -474,6 +482,8 @@ Expected<uint32_t> SectorStreamer::mergeReadySectors(
                     codec->remapAfterLoad(targetWorld, dstEnt, merged.ids);
                 }
             }
+            // Repairing a reference is not customizing it.
+            targetWorld.prefabs().setOverriddenComponents(dstEnt, overrides);
         }
     }
     CYORBE_TRACE_VALUE(trace::MergedEntities, totalMerged);

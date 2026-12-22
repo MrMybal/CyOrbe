@@ -447,6 +447,69 @@ void testReferencesToEntitiesOutsideOfTheDocument() {
     }
 }
 
+struct Stunned {};
+
+// B8: what is customized on an instance is still customized after a save and a load, and nothing else is.
+void testCustomizedInstancesSurviveASave() {
+    enum class Way { Binary, Json, Sector };
+    for (const Way way : {Way::Binary, Way::Json, Way::Sector}) {
+        cyorbe::PersistenceRegistry registry = makeSaveRegistry();
+        registry.registerTag<Stunned>("test.Stunned");
+        cyorbe::World world;
+        const auto prefab = world.createPrefab();
+        world.add<cyorbe::PersistentId>(prefab, 9000u);
+        world.add<Life>(prefab, 100);
+        world.add<Title>(prefab, Title{"prefab"});
+        world.add<Link>(prefab);
+        world.add<Stunned>(prefab);
+        const auto custom = world.instantiatePrefab(prefab);
+        world.set<Life>(custom, Life{55});
+        CHECK(world.remove<Stunned>(custom)); // customized: it does not have it
+        const auto plain = world.instantiatePrefab(prefab);
+        world.add<cyorbe::PersistentId>(custom, 9001u);
+        world.add<cyorbe::PersistentId>(plain, 9002u);
+
+        cyorbe::World loadedWorld;
+        cyorbe::World& after = way == Way::Sector ? world : loadedWorld;
+        const cyorbe::WorldSerializer serializer(registry);
+        if (way == Way::Binary) {
+            const auto bytes = serializer.saveBinary(world);
+            CHECK(bytes.ok() && serializer.loadBinary(bytes.value(), after).ok());
+        } else if (way == Way::Json) {
+            const auto text = serializer.saveJson(world);
+            CHECK(text.ok() && serializer.loadJson(text.value(), after).ok());
+        } else {
+            cyorbe::MemorySectorStorage storage;
+            cyorbe::SectorStreamer streamer(registry, storage);
+            cyorbe::SectorManager sectors(1000.0);
+            CHECK(sectors.assignEntity(world, custom, kSectorA) && sectors.assignEntity(world, plain, kSectorA));
+            CHECK(streamer.unloadSector(world, sectors, kSectorA, true).ok());
+            streamer.requestLoadSector(kSectorA);
+            streamer.waitAll();
+            CHECK(streamer.mergeReadySectors(world, sectors).ok());
+        }
+
+        cyorbe::EntityId p, c, n;
+        after.query<cyorbe::Read<cyorbe::PersistentId>>().each([&](cyorbe::EntityId e, const cyorbe::PersistentId& id) {
+            (id.uuid == 9000u ? p : id.uuid == 9001u ? c : n) = e;
+        });
+        CHECK(after.isAlive(p) && after.isAlive(c) && after.isAlive(n));
+        CHECK(after.prefabOf(c).identityKey() == p.identityKey() && after.prefabOf(n).identityKey() == p.identityKey());
+        for (const auto id : {cyorbe::componentIdOf<Life>(), cyorbe::componentIdOf<Stunned>()}) {
+            CHECK(after.prefabs().isOverridden(c, id) && !after.prefabs().isOverridden(n, id));
+        }
+        for (const auto id : {cyorbe::componentIdOf<Title>(), cyorbe::componentIdOf<Link>()}) {
+            CHECK(!after.prefabs().isOverridden(c, id) && !after.prefabs().isOverridden(n, id));
+        }
+        after.set<Life>(p, Life{120});
+        after.set<Title>(p, Title{"changed"});
+        after.prefabs().propagate(after, p);
+        CHECK(after.get<Life>(c)->points == 55 && after.get<Life>(n)->points == 120);
+        CHECK(after.get<Title>(c)->text == "changed" && after.get<Title>(n)->text == "changed");
+        CHECK(!after.has<Stunned>(c) && after.has<Stunned>(n));
+    }
+}
+
 struct TestCase {
     const char* name;
     void (*run)();
@@ -463,6 +526,7 @@ constexpr TestCase kCases[] = {
     {"B5-serializer", testSerializerReportsRelationsThatLeaveTheDocument},
     {"B6-batch", testSectorReferencesStayInTheirSector},
     {"B6-outside", testReferencesToEntitiesOutsideOfTheDocument},
+    {"B8-overrides", testCustomizedInstancesSurviveASave},
 };
 
 } // namespace
