@@ -4,6 +4,7 @@
 #include "cyorbe/core/Entity.h"
 
 #include <cstdint>
+#include <span>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -53,6 +54,9 @@ public:
     void clearOverride(EntityId instance, ComponentId compId);
     [[nodiscard]] bool isOverridden(EntityId instance, ComponentId compId) const noexcept;
     void clearAllOverrides(EntityId instance);
+    /// The components customized on `instance`, sorted; and the list put back whole.
+    [[nodiscard]] std::vector<ComponentId> overriddenComponents(EntityId instance) const;
+    void setOverriddenComponents(EntityId instance, std::span<const ComponentId> components);
 
     /// Reverts an overridden component on `instance` back to the Prefab's current value.
     bool revertOverride(World& world, EntityId instance, ComponentId compId);

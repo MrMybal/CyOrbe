@@ -1,5 +1,8 @@
 #include "cyorbe/core/Entity.h"
 
+#include <algorithm>
+#include <iterator>
+
 namespace cyorbe {
 
 void EntityPool::reserve(uint32_t capacity) {
@@ -14,6 +17,7 @@ void EntityPool::clear() {
     flags_.clear();
     alive_.clear();
     freeList_.clear();
+    resumedGenerations_.clear();
     aliveCount_ = 0;
 }
 
@@ -40,7 +44,37 @@ EntityId EntityPool::create(EntityFlag flags) {
     return EntityId::make(idx, gen, static_cast<EntityFlag>(rawFlags));
 }
 
-bool EntityPool::destroy(EntityId id) noexcept {
+EntityId EntityPool::createAt(EntityId id) {
+    const uint32_t idx = id.index();
+    if (!id.isValid() || isIndexAlive(idx)) {
+        return EntityId::null();
+    }
+    if (idx < generations_.size()) {
+        // Most often among the last ones freed.
+        const auto it = std::find(freeList_.rbegin(), freeList_.rend(), idx);
+        freeList_.erase(std::next(it).base());
+        if (generations_[idx] != id.generation()) {
+            resumedGenerations_[idx] = generations_[idx];
+        }
+    } else {
+        // A pool that was cleared since: the places before this one are free.
+        const uint32_t first = static_cast<uint32_t>(generations_.size());
+        generations_.resize(static_cast<size_t>(idx) + 1u, 1u);
+        flags_.resize(generations_.size(), uint16_t{0});
+        alive_.resize(generations_.size(), uint8_t{0});
+        for (uint32_t i = idx; i > first; --i) {
+            freeList_.push_back(i - 1u);
+        }
+    }
+    const uint16_t rawFlags = static_cast<uint16_t>(id.flags());
+    generations_[idx] = id.generation();
+    flags_[idx] = rawFlags;
+    alive_[idx] = 1u;
+    ++aliveCount_;
+    return EntityId::make(idx, id.generation(), static_cast<EntityFlag>(rawFlags));
+}
+
+bool EntityPool::destroy(EntityId id) {
     if (!isAlive(id)) {
         return false;
     }
@@ -52,6 +86,12 @@ bool EntityPool::destroy(EntityId id) noexcept {
     uint32_t nextGen = (generations_[idx] + 1u) & static_cast<uint32_t>(EntityId::kGenerationMask);
     if (nextGen == 0u) {
         nextGen = 1u; // Never allow generation 0 so EntityId::null() stays unambiguous
+    }
+    if (!resumedGenerations_.empty()) {
+        if (const auto it = resumedGenerations_.find(idx); it != resumedGenerations_.end()) {
+            nextGen = it->second;
+            resumedGenerations_.erase(it);
+        }
     }
     generations_[idx] = nextGen;
     freeList_.push_back(idx);

@@ -118,6 +118,17 @@ EntityId World::createEntity(EntityFlag flags) {
     return id;
 }
 
+EntityId World::restoreEntity(EntityId entity) {
+    const EntityId id = entities_.createAt(entity);
+    if (id.isValid()) {
+        uint32_t chunkIdx = 0u;
+        uint32_t rowIdx = 0u;
+        emptyArchetype_->allocateRow(id, currentTick_, chunkPool_, chunkIdx, rowIdx);
+        entityIndex_.set(id, EntityLocation{emptyArchetype_, chunkIdx, rowIdx});
+    }
+    return id;
+}
+
 EntityId World::cloneEntityFrom(const World& srcWorld, EntityId srcEntity, ComponentId extraTagOrPair) {
     if (!srcWorld.isAlive(srcEntity)) {
         return EntityId::null();

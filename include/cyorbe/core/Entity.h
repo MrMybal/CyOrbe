@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <unordered_map>
 #include <vector>
 
 namespace cyorbe {
@@ -112,7 +113,10 @@ public:
     void clear();
 
     [[nodiscard]] EntityId create(EntityFlag flags = EntityFlag::None);
-    bool destroy(EntityId id) noexcept;
+    /// Makes `id` (index, generation and flags) alive again. Null when its index is in use. The
+    /// generations given at this index since are not given again when it is destroyed.
+    [[nodiscard]] EntityId createAt(EntityId id);
+    bool destroy(EntityId id);
 
     [[nodiscard]] bool isAlive(EntityId id) const noexcept;
     [[nodiscard]] bool isIndexAlive(uint32_t index) const noexcept;
@@ -137,6 +141,8 @@ private:
     std::vector<uint16_t> flags_;
     std::vector<uint8_t> alive_;
     std::vector<uint32_t> freeList_;
+    /// index -> the generation that comes next, for the entities made alive again by createAt().
+    std::unordered_map<uint32_t, uint32_t> resumedGenerations_;
     uint32_t aliveCount_{0};
 };
 

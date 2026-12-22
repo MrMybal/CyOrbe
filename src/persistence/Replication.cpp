@@ -344,7 +344,8 @@ Status RollbackBuffer::captureTick(const World& world, uint64_t tick) {
 
         EntityRecord rec{};
         rec.entity = e;
-        rec.parent = world.parentOf(e);
+        rec.relations = world.relations().allOutgoing(e);
+        rec.overrides = world.prefabs().overriddenComponents(e);
 
         for (const ComponentCodec* codec : registry_->orderedCodecs()) {
             if (!codec->rollback) {
@@ -355,11 +356,13 @@ Status RollbackBuffer::captureTick(const World& world, uint64_t tick) {
             }
             if (codec->isTag) {
                 rec.tags.push_back(codec->componentId);
-            } else if (codec->getConstPtr && codec->cloneValue) {
-                const void* ptr = codec->getConstPtr(world, e);
-                if (ptr != nullptr) {
-                    rec.components.emplace_back(codec->componentId, codec->cloneValue(ptr));
+            } else {
+                const void* ptr = world.getRaw(e, codec->componentId);
+                if (ptr == nullptr || !codec->cloneValue || !codec->setFromPtr) {
+                    return Status::error(StatusCode::Unsupported,
+                                         "Component registered for rollback cannot be copied: " + codec->typeName);
                 }
+                rec.components.emplace_back(codec->componentId, codec->cloneValue(ptr));
             }
         }
 
@@ -390,32 +393,106 @@ Status RollbackBuffer::restoreTick(World& world, uint64_t tick) const {
         return Status::error(StatusCode::NotFound, "Requested rollback tick not found in buffer");
     }
 
-    std::unordered_set<uint64_t> snapshotEntityKeys;
-    snapshotEntityKeys.reserve(snap->entities.size());
+    // 1. What the restore needs, checked before anything changes.
+    std::unordered_map<uint64_t, const EntityRecord*> captured;
+    captured.reserve(snap->entities.size());
     for (const auto& rec : snap->entities) {
-        snapshotEntityKeys.insert(rec.entity.identityKey());
+        captured.emplace(rec.entity.identityKey(), &rec);
     }
 
-    // Destroy RollbackStateTag entities spawned after `tick`
-    std::vector<EntityId> toDestroy;
+    std::vector<EntityId> toDestroy; // RollbackStateTag entities that were not there at `tick`
     const uint32_t slotCount = world.entitySlotCount();
     for (uint32_t idx = 0u; idx < slotCount; ++idx) {
         const EntityId e = world.currentEntity(idx);
-        if (!e.isValid() || !world.has<RollbackStateTag>(e)) {
-            continue;
-        }
-        if (snapshotEntityKeys.find(e.identityKey()) == snapshotEntityKeys.end()) {
+        if (e.isValid() && world.has<RollbackStateTag>(e) && captured.find(e.identityKey()) == captured.end()) {
             toDestroy.push_back(e);
         }
     }
-    for (EntityId e : toDestroy) {
-        world.destroyEntity(e);
+
+    // Everything that goes with them. Not the captured entities: a link they have to one that was not
+    // there is newer than the capture too, and is removed first.
+    std::unordered_set<uint64_t> doomed;
+    {
+        std::vector<EntityId> stack = toDestroy;
+        while (!stack.empty()) {
+            const EntityId e = stack.back();
+            stack.pop_back();
+            if (!doomed.insert(e.identityKey()).second) {
+                continue;
+            }
+            for (const auto& edge : world.relations().allIncoming(e)) {
+                if (world.relations().policy(edge.relation).onDeleteTarget == OnDeleteTarget::Cascade &&
+                    captured.find(edge.source.identityKey()) == captured.end()) {
+                    stack.push_back(edge.source);
+                }
+            }
+        }
+    }
+    for (const auto& rec : snap->entities) {
+        if (!world.isAlive(rec.entity)) {
+            const EntityId occupant = world.currentEntity(rec.entity.index());
+            if (occupant.isValid() && doomed.find(occupant.identityKey()) == doomed.end()) {
+                return Status::error(StatusCode::InvalidState,
+                                     "Rollback cannot create a captured entity again: an entity that is not under "
+                                     "rollback has taken its place");
+            }
+        }
+        for (const Pair& link : rec.relations) {
+            const uint64_t key = link.target.identityKey();
+            if (captured.find(key) == captured.end() && (!world.isAlive(link.target) || doomed.find(key) != doomed.end())) {
+                return Status::error(StatusCode::InvalidState,
+                                     "Rollback cannot restore a relation: its target is not under rollback and is gone");
+            }
+        }
     }
 
-    // Restore captured component states and hierarchy links for each entity
+    const auto targetsOf = [](const std::vector<Pair>& links, RelationId rel) {
+        std::vector<uint64_t> keys;
+        for (const Pair& link : links) {
+            if (link.relation == rel) {
+                keys.push_back(link.target.identityKey());
+            }
+        }
+        return keys;
+    };
+
+    // 2. Relations that changed since are removed before anything is destroyed: an entity attached to
+    // one that was not there at `tick` would go with it.
     for (const auto& rec : snap->entities) {
         if (!world.isAlive(rec.entity)) {
             continue;
+        }
+        const std::vector<Pair> current = world.relations().allOutgoing(rec.entity);
+        for (const Pair& link : current) {
+            if (targetsOf(current, link.relation) != targetsOf(rec.relations, link.relation)) {
+                world.removeRelation(rec.entity, link.relation, link.target);
+            }
+        }
+    }
+
+    // 3. The entities that were not there go, then the ones that are gone come back, all of them
+    // before any value or relation that may name them.
+    for (EntityId e : toDestroy) {
+        world.destroyEntity(e);
+    }
+    for (const auto& rec : snap->entities) {
+        if (!world.isAlive(rec.entity)) {
+            (void)world.restoreEntity(rec.entity);
+        }
+    }
+
+    // 4. Flags, component values and tags.
+    for (const auto& rec : snap->entities) {
+        if (!world.isAlive(rec.entity)) {
+            continue; // reported below
+        }
+        const EntityFlag flags = world.getFlags(rec.entity);
+        if (flags != rec.entity.flags()) {
+            world.clearFlag(rec.entity, flags);
+            world.setFlag(rec.entity, rec.entity.flags());
+        }
+        if (!world.has<RollbackStateTag>(rec.entity)) {
+            world.add<RollbackStateTag>(rec.entity);
         }
 
         // Remove rollback components/tags that were not present at `tick`
@@ -458,19 +535,35 @@ Status RollbackBuffer::restoreTick(World& world, uint64_t tick) const {
                 codec->setFromPtr(world, rec.entity, ptr.get());
             }
         }
+    }
 
-        // Restore parent relation
-        const EntityId curParent = world.parentOf(rec.entity);
-        if (curParent != rec.parent) {
-            if (curParent.isValid()) {
-                world.removeRelation<ChildOf>(rec.entity, curParent);
+    // 5. Relations, now that every target exists, and the list of what is customized: writing the
+    // values above marked them.
+    for (const auto& rec : snap->entities) {
+        for (const Pair& link : rec.relations) {
+            if (!world.hasRelation(rec.entity, link.relation, link.target)) {
+                world.addRelation(rec.entity, link.relation, link.target);
             }
-            if (rec.parent.isValid() && world.isAlive(rec.parent)) {
-                world.addRelation<ChildOf>(rec.entity, rec.parent);
-            }
+        }
+        if (world.isAlive(rec.entity)) {
+            world.prefabs().setOverriddenComponents(rec.entity, rec.overrides);
         }
     }
 
+    // 6. Observers ran during all this. A state that is not the captured one is not a success.
+    for (const auto& rec : snap->entities) {
+        bool restored = world.isAlive(rec.entity);
+        for (const Pair& link : rec.relations) {
+            restored = restored && world.hasRelation(rec.entity, link.relation, link.target);
+        }
+        for (const auto& [cid, value] : rec.components) {
+            restored = restored && world.hasRaw(rec.entity, cid);
+        }
+        if (!restored) {
+            return Status::error(StatusCode::InternalError,
+                                 "Rollback: an observer changed the state while it was being restored");
+        }
+    }
     return Status::success();
 }
 

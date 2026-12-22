@@ -40,6 +40,9 @@ public:
     // Entity lifecycle
     // -------------------------------------------------------------------------
     [[nodiscard]] EntityId createEntity(EntityFlag flags = EntityFlag::None);
+    /// Creates an entity again under the id (and the flags) it had: a state that is put back, such as
+    /// a rollback. Empty like a new one. Null when another entity has taken its place since.
+    [[nodiscard]] EntityId restoreEntity(EntityId id);
     /// Fast zero-transition clone of an entity's components & tags from `srcWorld` directly into its target Archetype.
     [[nodiscard]] EntityId cloneEntityFrom(const World& srcWorld, EntityId srcEntity,
                                            ComponentId extraTagOrPair = kInvalidComponentId);

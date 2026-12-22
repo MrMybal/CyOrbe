@@ -4,6 +4,8 @@
 #include "cyorbe/storage/Relations.h"
 #include "cyorbe/world/World.h"
 
+#include <algorithm>
+
 namespace cyorbe {
 
 void PrefabManager::clear() {
@@ -176,6 +178,22 @@ bool PrefabManager::isOverridden(EntityId instance, ComponentId compId) const no
 
 void PrefabManager::clearAllOverrides(EntityId instance) {
     overrides_.erase(instance.index());
+}
+
+std::vector<ComponentId> PrefabManager::overriddenComponents(EntityId instance) const {
+    std::vector<ComponentId> result;
+    if (auto it = overrides_.find(instance.index()); it != overrides_.end()) {
+        result.assign(it->second.begin(), it->second.end());
+        std::sort(result.begin(), result.end());
+    }
+    return result;
+}
+
+void PrefabManager::setOverriddenComponents(EntityId instance, std::span<const ComponentId> components) {
+    clearAllOverrides(instance);
+    for (ComponentId cid : components) {
+        markOverridden(instance, cid);
+    }
 }
 
 bool PrefabManager::revertOverride(World& world, EntityId instance, ComponentId compId) {

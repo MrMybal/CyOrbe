@@ -498,6 +498,11 @@ if(CYORBE_BUILD_TESTS)
             CYORBE_FORMAT_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
         cyorbe_apply_compile_options(CyOrbeFormatBytesTests)
         add_test(NAME CyOrbe.FormatBytesRegression COMMAND CyOrbeFormatBytesTests)
+
+        add_executable(CyOrbePersistenceSafetyTests tests/PersistenceSafetyRegression.cpp)
+        target_link_libraries(CyOrbePersistenceSafetyTests PRIVATE CyOrbe::CyKive)
+        cyorbe_apply_compile_options(CyOrbePersistenceSafetyTests)
+        add_test(NAME CyOrbe.PersistenceSafetyRegression COMMAND CyOrbePersistenceSafetyTests)
     endif()
 endif()
 
@@ -546,7 +551,7 @@ foreach(_cyorbe_exe IN ITEMS
         CyOrbeTracingTests CyOrbeExampleTrace
         CyOrbeContractsTests CyOrbeArchetypeQueryTests CyOrbeRelationsPrefabTests
         CyOrbeSchedulerDeterminismTests CyOrbeCySkalyrLinkTests CyOrbeShutdownAllocationTests CyOrbeWorldSafetyTests CyOrbeTagColumnAccessTests CyOrbeCAbiTests CyOrbeCyKivePersistenceTests
-        CyOrbeFormatVersionTests CyOrbeFormatBytesTests
+        CyOrbeFormatVersionTests CyOrbeFormatBytesTests CyOrbePersistenceSafetyTests
         CyOrbeMeasurements CyOrbeExampleBasic CyOrbeExampleScheduler CyOrbeExamplePrefabs CyOrbeExampleCAbi)
     if(TARGET ${_cyorbe_exe})
         cyorbe_copy_runtime_dlls(${_cyorbe_exe})
