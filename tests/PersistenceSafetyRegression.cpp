@@ -69,12 +69,22 @@ struct ShieldTag {};
 struct Shield { // what ShieldTag became
     int32_t strength{7};
 };
+struct Reading {
+    double value{0.0};
+};
 
 template <>
 struct cykive::TypeSchema<Shield> {
     static constexpr std::string_view kTypeName = "test.Shield";
     static constexpr SchemaVersion kVersion = 1;
     static void describe(auto& s) { s.template field<1>("strength", &Shield::strength); }
+};
+
+template <>
+struct cykive::TypeSchema<Reading> {
+    static constexpr std::string_view kTypeName = "test.Reading";
+    static constexpr SchemaVersion kVersion = 1;
+    static void describe(auto& s) { s.template field<1>("value", &Reading::value); }
 };
 
 template <>
@@ -717,6 +727,42 @@ void testUnknownTypesAreNamed() {
     CHECK(unknown == expected);
 }
 
+// C4: a NaN comes back with its bits.
+void testNaNKeepsItsBits() {
+    cyorbe::PersistenceRegistry registry;
+    registry.registerComponent<Reading>({}, {}, true);
+    const double nan = std::bit_cast<double>(uint64_t{0xFFF8000000001234ULL});
+    const auto bitsOf = [](const Reading* reading) { return reading != nullptr ? std::bit_cast<uint64_t>(reading->value) : 0u; };
+    const uint64_t bits = std::bit_cast<uint64_t>(nan);
+
+    cyorbe::World world;
+    const auto e = world.createEntity();
+    world.add<Reading>(e, nan);
+    const cyorbe::WorldSerializer serializer(registry);
+    cyorbe::World loaded;
+    CHECK(serializer.loadBinary(serializer.saveBinary(world).value(), loaded).ok());
+    CHECK(bitsOf(loaded.get<Reading>(loaded.currentEntity(0u))) == bits && loaded.stateHash64() == world.stateHash64());
+
+    world.add<cyorbe::ReplicatedTag>(e);
+    world.add<cyorbe::NetworkId>(e, 1u);
+    const cyorbe::NetworkReplicator replicator(registry);
+    cyorbe::ReplicationBaseline baseline;
+    cyorbe::ReplicationClientState client;
+    cyorbe::World replica;
+    const auto packet = replicator.buildDeltaSnapshot(world, baseline, 1u);
+    CHECK(packet.ok() && replicator.applyDeltaSnapshot(replica, packet.value(), client).ok());
+    CHECK(bitsOf(replica.get<Reading>(replica.currentEntity(0u))) == bits);
+
+    const auto prefab = world.createPrefab();
+    world.add<Reading>(prefab, 1.0);
+    const auto instance = world.instantiatePrefab(prefab);
+    world.set<Reading>(instance, Reading{nan});
+    const auto patch = cyorbe::PrefabAsset::saveInstanceOverrides(world, instance, registry);
+    const auto other = world.instantiatePrefab(prefab);
+    CHECK(patch.ok() && cyorbe::PrefabAsset::applyInstanceOverrides(world, other, patch.value(), registry).ok());
+    CHECK(bitsOf(world.get<Reading>(other)) == bits);
+}
+
 struct OtherLife {
     int points{0};
 };
@@ -753,6 +799,7 @@ constexpr TestCase kCases[] = {
     {"C1-failure", testFailedLoadLeavesNothing},
     {"C2-tag", testTagBecameData},
     {"C3-unknown", testUnknownTypesAreNamed},
+    {"C4-nan", testNaNKeepsItsBits},
 };
 
 } // namespace

@@ -31,6 +31,7 @@ Built and validated against the latest commit of each dependency: **CySokl 0.5.0
 - **C1. A load that fails leaves nothing half loaded** (`WorldSerializer.cpp`). A component that could not be read stopped `loadBinary` / `loadJson` with part of the document in the world. The world is then empty (`clearWorldBeforeLoad`), or without the entities of the document; a document that cannot be read at all leaves it as it was. `World::takeContent` keeps the previous content for the host that wants it back.
 - **C2. A tag that became a component with data, in files saved before** (`WorldSerializer.h`, `World.cpp`). The entities that had the tag made the load read a value through a null pointer. The component has its default value; the other way round, the entity gets the tag, in JSON as in binary. `World::addTagRaw` refuses the id of a component with data: it was added without a value.
 - **C3. The component types a load does not know are named** (`WorldLoadOptions::unknownTypes`, `SectorStreamer::unknownTypes()`). They were left out without a word, and the next save lost them for good.
+- **C4. A NaN keeps its bits** in binary saves, sectors, prefab patches and replication. All were written as one NaN, and the state read back did not hash as the one saved. **Files:** the bytes change only where a component holds a NaN other than the canonical one; JSON has one NaN.
 
 ## 0.4.0 — eight defects found by Cyngine; CySokl 0.4.0, CySkalyr 0.12.1
 

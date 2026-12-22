@@ -517,6 +517,9 @@ Expected<std::vector<uint8_t>> WorldSerializer::saveBinary(
 
     cykive::WriteOptions wOpts{};
     wOpts.deterministic = opts.deterministic;
+    // A NaN comes back with its bits. Written as another NaN, the world read back did not hash as the
+    // one saved.
+    wOpts.canonicalizeNaN = false;
     wOpts.embedSchema = opts.embedSchema;
     wOpts.compression = opts.compression;
 

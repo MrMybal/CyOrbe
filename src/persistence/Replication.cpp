@@ -63,6 +63,7 @@ Expected<std::vector<uint8_t>> NetworkReplicator::buildDeltaSnapshot(
 
     cykive::DeltaOptions dOpts{};
     dOpts.deterministic = true;
+    dOpts.canonicalizeNaN = false; // the value read back has the same bits, and the same hash
 
     struct DirtyEntityUpdate {
         uint64_t netId;
@@ -211,6 +212,7 @@ Status NetworkReplicator::applyDeltaSnapshot(
     cykive::BitReader reader(packetBytes);
     cykive::DeltaOptions dOpts{};
     dOpts.deterministic = true;
+    dOpts.canonicalizeNaN = false; // the value read back has the same bits, and the same hash
 
     uint64_t magic = 0ULL;
     uint64_t protocolVersion = 0ULL;

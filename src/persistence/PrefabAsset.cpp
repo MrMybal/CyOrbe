@@ -164,8 +164,10 @@ Expected<std::vector<uint8_t>> PrefabAsset::saveInstanceOverrides(
     const ComponentId prefabTagId = world.registry().idOf<PrefabTag>();
     cykive::DeltaOptions dOpts{};
     dOpts.deterministic = true;
+    dOpts.canonicalizeNaN = false; // the value read back has the same bits, and the same hash
     cykive::WriteOptions wOpts{};
     wOpts.deterministic = true;
+    wOpts.canonicalizeNaN = false;
     EntityRemapContext dummyRemap;
 
     for (const ComponentCodec* codec : registry.orderedCodecs()) {
@@ -261,6 +263,7 @@ Status PrefabAsset::applyInstanceOverrides(
 
     cykive::DeltaOptions dOpts{};
     dOpts.deterministic = true;
+    dOpts.canonicalizeNaN = false; // the value read back has the same bits, and the same hash
 
     for (const auto& tagName : doc.addedTags) {
         if (const ComponentCodec* codec = registry.findByName(tagName)) {
