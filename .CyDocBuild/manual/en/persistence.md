@@ -28,7 +28,7 @@ Create a `PersistenceRegistry` and register the component types that need serial
 
 Check each status/result before using its value. `WorldLoadOptions::clearWorldBeforeLoad` defaults to `true`. Configure load limits for your data. `EntityRef` and built-in relations use `EntityRemapContext` to resolve serialized identities to runtime handles; raw transient entity IDs are not portable references.
 
-A load that fails leaves nothing half loaded: the world is empty with `clearWorldBeforeLoad`, without the entities of the document otherwise. To get the previous content back, set it aside with `World::takeContent()` and return it with `putContent()`. Component types that the registry does not know are left out; `WorldLoadOptions::unknownTypes` receives their names, so that you can refuse to save over the document.
+A load that fails leaves nothing half loaded: the world is empty with `clearWorldBeforeLoad`, without the entities of the document otherwise. To get the previous content back, set it aside with `World::takeContent()` and return it with `putContent()`. Component types that the registry does not know are left out; `WorldLoadOptions::unknownTypes` receives their names, so that you can refuse to save over the document. A load that clears the world also removes its observers: subscribe again after it. With `clearWorldBeforeLoad = false` they stay, and are called at the end of the load, when the entities are linked and their references resolved.
 
 ## Prefab assets {#prefab-assets}
 
@@ -49,7 +49,7 @@ References between the entities of one merged batch resolve on their own; pass a
 
 ## Replication and rollback {#replication}
 
-`NetworkReplicator::buildDeltaSnapshot` encodes entities carrying `ReplicatedTag` relative to a `ReplicationBaseline` and advances that baseline. `applyDeltaSnapshot` updates a client world and its `ReplicationClientState`. The host must coordinate baselines with packet delivery and acknowledgements; this API does not supply a network transport.
+`NetworkReplicator::buildDeltaSnapshot` encodes entities carrying `ReplicatedTag` relative to a `ReplicationBaseline` and advances that baseline. `applyDeltaSnapshot` updates a client world and its `ReplicationClientState`. It calls `onRemove` at once, and `onAdd` and `onSet` once the whole packet is in the world, with the received values: `onSet` for each component the packet changes. The host must coordinate baselines with packet delivery and acknowledgements; this API does not supply a network transport.
 
 Components and tags are replicated when they are registered with `replicated = true`. With `NetworkReplicator(registry, ReplicationScope::WholeWorld)` the packets carry every entity that has a `PersistentId`, with all its registered components, tags and relations: the replica is the same world, except for the flags of the entities and the list of what is customized on prefab instances. Both sides use the same scope and the same registry.
 

@@ -1310,6 +1310,59 @@ void testPrefabPatchesTellTheirObservers() {
     }
 }
 
+// B7, in a document loaded beside what is there (a prefab asset is): its entities are told once they
+// are linked and their references resolved. Those of a load that fails are told before they go.
+void testLoadedDocumentsTellTheirObservers() {
+    const auto registry = makeSaveRegistry();
+    cyorbe::World source;
+    const auto a = source.createEntity(), b = source.createEntity();
+    source.add<Life>(a, 1);
+    source.add<Life>(b, 2);
+    source.add<Link>(a, Link{{b, 0u}});
+    CHECK(source.addRelation<cyorbe::ChildOf>(a, b));
+    const Document document = saveBoth(source, registry);
+    cyorbe::PersistenceRegistry broken = makeSaveRegistry();
+    cyorbe::ComponentCodec link = *broken.findById(cyorbe::componentIdOf<Link>());
+    link.decodeBinary = [](cyorbe::World&, cyorbe::EntityId, std::span<const uint8_t>, const cykive::ReadOptions&) {
+        return cyorbe::Status::error(cyorbe::StatusCode::InvalidState, "broken");
+    };
+    link.decodeJson = [](cyorbe::World&, cyorbe::EntityId, const cykive::JsonValue&, const cykive::JsonReadOptions&) {
+        return cyorbe::Status::error(cyorbe::StatusCode::InvalidState, "broken");
+    };
+    broken.registerCodec(std::move(link));
+    cyorbe::WorldLoadOptions beside{};
+    beside.clearWorldBeforeLoad = false;
+
+    for (const bool binary : {true, false}) {
+        for (const bool deferred : {false, true}) {
+            cyorbe::World world;
+            for (int i = 0; i < 5; ++i) {
+                (void)world.createEntity(); // the ids of the document are taken
+            }
+            const auto told = watchLives(world);
+            int links = 0;
+            world.onAdd<Link>([&](cyorbe::World& w, cyorbe::EntityId e, const Link& of) {
+                const auto target = findByPoints(w, 2);
+                CHECK(target.isValid() && of.target.entity == target && w.parentOf(e) == target);
+                ++links;
+            });
+            world.observers().setDeferred(deferred);
+            CHECK(loadOne(document, binary, world, registry, beside).ok());
+            CHECK(world.observers().isDeferred() == deferred);
+            CHECK(told->empty() == deferred);
+            world.flushObservers();
+            CHECK(*told == "+1=1+2=2" && links == 1);
+
+            told->clear();
+            CHECK(!loadOne(document, binary, world, broken, beside).ok());
+            CHECK(world.entityCount() == 7u && world.observers().isDeferred() == deferred);
+            world.flushObservers();
+            const auto count = [&](char sign) { return std::count(told->begin(), told->end(), sign); };
+            CHECK(deferred || (count('+') == count('-') && count('+') != 0));
+        }
+    }
+}
+
 struct OtherLife {
     int points{0};
 };
@@ -1346,6 +1399,7 @@ constexpr TestCase kCases[] = {
     {"B7-replication", testReplicasTellTheirObservers},
     {"B7-packet", testBrokenPacketTellsWhatItBrought},
     {"B7-patch", testPrefabPatchesTellTheirObservers},
+    {"B7-document", testLoadedDocumentsTellTheirObservers},
     {"B8-overrides", testCustomizedInstancesSurviveASave},
     {"B13-load", testLoadedParentCycle},
     {"B13-rollback", testRollbackParentCycle},

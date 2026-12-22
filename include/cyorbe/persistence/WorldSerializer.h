@@ -502,6 +502,9 @@ public:
     /// the document otherwise (`remapCtx` may still name them). A failure before that (a document that
     /// cannot be read) leaves the world as it was. To have the world back as it was in every case, set
     /// its content aside with World::takeContent() first.
+    /// `clearWorldBeforeLoad` removes the observers with the rest. Without it OnAdd and OnSet are called
+    /// at the end, once the entities are linked and their references resolved; after a failure too,
+    /// before the entities go.
     [[nodiscard]] Status loadBinary(
         std::span<const uint8_t> bytes,
         World& world,

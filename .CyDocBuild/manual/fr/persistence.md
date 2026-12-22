@@ -28,7 +28,7 @@ Créez un `PersistenceRegistry` et enregistrez les types de composants à séria
 
 Vérifiez chaque statut ou résultat avant d'utiliser sa valeur. `WorldLoadOptions::clearWorldBeforeLoad` vaut `true` par défaut. Configurez les limites de chargement pour vos données. `EntityRef` et les relations natives utilisent `EntityRemapContext` pour résoudre les identités sérialisées vers les identifiants d'exécution ; les identifiants transitoires bruts ne sont pas des références portables.
 
-Un chargement qui échoue ne laisse rien à moitié chargé : le monde est vide avec `clearWorldBeforeLoad`, sans les entités du document sinon. Pour retrouver le contenu précédent, mettez-le de côté avec `World::takeContent()` et rendez-le avec `putContent()`. Les types de composants que le registre ne connaît pas sont laissés de côté ; `WorldLoadOptions::unknownTypes` reçoit leurs noms, ce qui permet de refuser une sauvegarde par-dessus le document.
+Un chargement qui échoue ne laisse rien à moitié chargé : le monde est vide avec `clearWorldBeforeLoad`, sans les entités du document sinon. Pour retrouver le contenu précédent, mettez-le de côté avec `World::takeContent()` et rendez-le avec `putContent()`. Les types de composants que le registre ne connaît pas sont laissés de côté ; `WorldLoadOptions::unknownTypes` reçoit leurs noms, ce qui permet de refuser une sauvegarde par-dessus le document. Un chargement qui vide le monde en retire aussi les observateurs : abonnez-les de nouveau ensuite. Avec `clearWorldBeforeLoad = false` ils restent, et sont appelés à la fin du chargement, quand les entités sont liées et leurs références réparées.
 
 ## Ressources de prefabs {#prefab-assets}
 
@@ -49,7 +49,7 @@ Les références entre entités d'un même lot fusionné se résolvent seules ; 
 
 ## Réplication et rollback {#replication}
 
-`NetworkReplicator::buildDeltaSnapshot` encode les entités portant `ReplicatedTag` par rapport à un `ReplicationBaseline` et avance cet état de référence. `applyDeltaSnapshot` actualise un monde client et son `ReplicationClientState`. L'hôte doit coordonner les états de référence avec la livraison et les accusés de réception ; cette API ne fournit pas de transport réseau.
+`NetworkReplicator::buildDeltaSnapshot` encode les entités portant `ReplicatedTag` par rapport à un `ReplicationBaseline` et avance cet état de référence. `applyDeltaSnapshot` actualise un monde client et son `ReplicationClientState`. Il appelle `onRemove` aussitôt, puis `onAdd` et `onSet` une fois tout le paquet dans le monde, avec les valeurs reçues : `onSet` pour chaque composant que le paquet change. L'hôte doit coordonner les états de référence avec la livraison et les accusés de réception ; cette API ne fournit pas de transport réseau.
 
 Les composants et les tags sont répliqués quand ils sont enregistrés avec `replicated = true`. Avec `NetworkReplicator(registry, ReplicationScope::WholeWorld)`, les paquets transportent chaque entité qui a un `PersistentId`, avec tous ses composants, tags et relations enregistrés : la réplique est le même monde, sauf les drapeaux des entités et la liste de ce qui est personnalisé sur les instances de prefab. Les deux côtés utilisent la même portée et le même registre.
 

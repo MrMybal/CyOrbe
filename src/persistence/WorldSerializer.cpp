@@ -1,5 +1,6 @@
 #include "diagnostics/Trace.h"
 #include "cyorbe/persistence/WorldSerializer.h"
+#include "schedule/ObserverHold.h"
 #include "cyorbe/persistence/Replication.h"
 
 #include <cysokl/diag/Assert.h>
@@ -465,7 +466,7 @@ void noteUnknownType(const WorldLoadOptions& opts, const std::string& typeName) 
 class LoadInProgress {
 public:
     LoadInProgress(World& world, const WorldLoadOptions& opts, const std::vector<EntityId>& created)
-        : world_(world), clearWorld_(opts.clearWorldBeforeLoad), created_(created) {}
+        : world_(world), clearWorld_(opts.clearWorldBeforeLoad), created_(created), hold_(world) {}
     LoadInProgress(const LoadInProgress&) = delete;
     LoadInProgress& operator=(const LoadInProgress&) = delete;
     ~LoadInProgress() {
@@ -476,6 +477,12 @@ public:
             world_.clear();
             return;
         }
+        // They are told before they go: nothing is removed that was not added.
+        const uint64_t content = world_.contentId();
+        hold_.release();
+        if (world_.contentId() != content) {
+            return; // a callback replaced what the world held, the entities of the document with it
+        }
         // Backwards: the slots are given again in the order they were.
         for (size_t i = created_.size(); i > 0u; --i) {
             (void)world_.destroyEntity(created_[i - 1u]);
@@ -483,6 +490,7 @@ public:
     }
     [[nodiscard]] Status succeed() {
         done_ = true;
+        hold_.release();
         return Status::success();
     }
 
@@ -491,6 +499,7 @@ private:
     bool clearWorld_;
     const std::vector<EntityId>& created_;
     bool done_{false};
+    ObserverHold hold_; ///< The entities are told to the observers once they are linked and repaired.
 };
 
 // Makes the relation, or reports it when its target is not there.
