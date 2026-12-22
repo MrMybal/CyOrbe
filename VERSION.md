@@ -4,6 +4,15 @@
 
 The version is defined in `include/cyorbe/core/Version.h`, `src/core/Version.cpp` and `CMakeLists.txt`. While the major version is 0, every minor version may change the API, the ABI and the data formats.
 
+## 0.5.0 — corrections of the audit of 2026-12-22; CySokl 0.5.0, CyKive 0.6.0
+
+Built and validated against the latest commit of each dependency: **CySokl 0.5.0** (`065c09a`), **CySkalyr 0.12.1** (`b4b8621`), **CyKive 0.6.0** (`1074dc8`). `find_package` and the installed package now ask for CySokl 0.5.0 themselves (CySkalyr 0.12.1 asks for 0.4.0 only) and for CyKive 0.6.0.
+
+**Bytes that change** with CyKive 0.6.0: the prefab override patch and the replication packets (another delta header; the overrides hold absolute values, so an instance keeps its value on a prefab that changed since). Patches saved by CyOrbe 0.2 to 0.4 are still read. World documents, their JSON and prefab assets keep the bytes of `tests/data/format-v2`, which was not re-recorded; the three delta-coded references are now in `tests/data/format-0.5`.
+
+### Changes
+- **Build scripts: the packages just built are the ones linked.** CMake keeps the directory of each package in the cache of a build directory and looks there first: `build/release`, configured once with the prefix of `../CySokl`, linked CySokl 0.4.0 under the headers of 0.5.0. `scripts/build.py` and `scripts/validate.py` forget these entries at every configuration.
+
 ## 0.4.0 — eight defects found by Cyngine; CySokl 0.4.0, CySkalyr 0.12.1
 
 Built and validated against the latest commit of each dependency: **CySokl 0.4.0** (`19bd887`), **CySkalyr 0.12.1** (`87ec6dd`), **CyKive 0.5.0** (`e0543b7`) and, for the optional trace, **CyInsightLib 0.1.1** (`bc84472`, tag `v0.1.1`). The bytes of the six formats of `tests/data/format-v2` are unchanged (the references were not re-recorded).

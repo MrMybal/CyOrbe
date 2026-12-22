@@ -63,7 +63,7 @@ def main() -> int:
     args = parser.parse_args()
 
     # CySokl + CySkalyr + CyKive built from the latest commit of each checkout (build/deps/).
-    cfg_cmd = ["cmake", "--preset", args.preset, deps.prefix_path_arg(deps.prefix_path(args.preset, args.cykive_prefix)),
+    cfg_cmd = ["cmake", "--preset", args.preset, *deps.prefix_path_args(deps.prefix_path(args.preset, args.cykive_prefix)),
                "-DCYORBE_ENABLE_CYKIVE=ON"]
     run_cmd(cfg_cmd)
     run_cmd(["cmake", "--build", "--preset", args.preset])

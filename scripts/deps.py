@@ -26,9 +26,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-REQUIRED_CYSOKL = (0, 4, 0)
+REQUIRED_CYSOKL = (0, 5, 0)
 REQUIRED_CYSKALYR = (0, 12, 1)
-REQUIRED_CYKIVE = (0, 5, 0)
+REQUIRED_CYKIVE = (0, 6, 0)
 DEPENDENCIES = ("CySokl", "CySkalyr", "CyKive")
 
 # Must match what CyOrbe's own ASan translation units define (see cyorbe_apply_compile_options):
@@ -183,8 +183,15 @@ def prefix_path(preset: str, cykive_prefix: str | None = None) -> list[Path]:
     return paths
 
 
-def prefix_path_arg(paths: list[Path]) -> str:
-    return "-DCMAKE_PREFIX_PATH=" + ";".join(p.as_posix() for p in paths)
+def prefix_path_args(paths: list[Path]) -> list[str]:
+    """Configuration arguments that make CMake use these prefixes, and nothing else.
+
+    CMake keeps the directory of each package it found (<package>_DIR) in the cache of the build
+    directory and looks there before CMAKE_PREFIX_PATH: a build directory configured once with another
+    prefix kept linking that one. Seen on 2026-12-22: CySokl 0.4.0 of ../CySokl/build/install under the
+    headers of 0.5.0. The three entries are forgotten at every configuration."""
+    forget = [arg for name in DEPENDENCIES for arg in ("-U", f"{name}_DIR")]
+    return [*forget, "-DCMAKE_PREFIX_PATH=" + ";".join(p.as_posix() for p in paths)]
 
 
 if __name__ == "__main__":

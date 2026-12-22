@@ -31,7 +31,7 @@ def main() -> int:
         print(f"\n=== Validating preset: {preset} ===")
         # CySokl + CySkalyr + CyKive built from the latest commit of each checkout (build/deps/).
         paths = deps.prefix_path(preset, args.cykive_prefix)
-        cfg_cmd = ["cmake", "--preset", preset, deps.prefix_path_arg(paths), "-DCYORBE_ENABLE_CYKIVE=ON"]
+        cfg_cmd = ["cmake", "--preset", preset, *deps.prefix_path_args(paths), "-DCYORBE_ENABLE_CYKIVE=ON"]
         run_cmd(cfg_cmd)
         run_cmd(["cmake", "--build", "--preset", preset])
         run_cmd(["ctest", "--preset", preset, "--output-on-failure"])

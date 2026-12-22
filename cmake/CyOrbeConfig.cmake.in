@@ -6,7 +6,9 @@ set(CYORBE_HAS_CABI @CYORBE_BUILD_CABI@)
 set(CYORBE_HAS_CYKIVE @CYORBE_WITH_CYKIVE@)
 set(CYORBE_HAS_TRACE @CYORBE_TRACE@)
 
-# CyOrbe::Core links CySkalyr::CySkalyr (which finds CySokl itself).
+# CyOrbe::Core links CySkalyr::CySkalyr, which links CySokl::CySokl. CySokl is asked for with the
+# version CyOrbe is validated against, which CySkalyr 0.12.1 does not require.
+find_dependency(CySokl 0.5.0 CONFIG)
 find_dependency(CySkalyr 0.12.1 CONFIG)
 
 if(CYORBE_HAS_TRACE)
@@ -14,8 +16,8 @@ if(CYORBE_HAS_TRACE)
 endif()
 
 if(CYORBE_HAS_CYKIVE)
-    # CyKive 0.5.0 or later, with its CySkalyr adapter (CyKive::CySkalyr).
-    find_dependency(CyKive 0.5.0 CONFIG REQUIRED)
+    # CyKive 0.6.0 or later, with its CySkalyr adapter (CyKive::CySkalyr).
+    find_dependency(CyKive 0.6.0 CONFIG REQUIRED)
 endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/CyOrbeTargets.cmake")

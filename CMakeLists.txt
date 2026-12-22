@@ -64,10 +64,13 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
 endif()
 
 # ------------------------------------------------------------------------------
-# CySkalyr: the shared maths library of Cyngine (brings CySokl 0.4.0 through find_dependency).
+# CySokl: the foundation library. CySkalyr brings it; asked for here with the version CyOrbe is
+# validated against, which CySkalyr 0.12.1 does not require.
+# CySkalyr: the shared maths library of Cyngine.
 # CySkalyr::CySkalyr propagates C++20, CySokl::CySokl and -ffp-contract=off (GCC / Clang).
 # Static or shared is decided by the package found (scripts/deps.py picks it per preset).
 # ------------------------------------------------------------------------------
+find_package(CySokl 0.5.0 CONFIG REQUIRED)
 find_package(CySkalyr 0.12.1 CONFIG REQUIRED)
 
 # ------------------------------------------------------------------------------
@@ -78,14 +81,14 @@ find_package(CySkalyr 0.12.1 CONFIG REQUIRED)
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/CyKiveCySkalyrAdapter.cmake")
 set(CYORBE_WITH_CYKIVE OFF)
 if(NOT CYORBE_ENABLE_CYKIVE STREQUAL "OFF" AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/persistence/WorldSerializer.cpp")
-    # CyKive 0.5.0 or later (the release CyOrbe is validated against): its CySkalyr adapter, and the
-    # delta encoding of the reference bytes of tests/data/format-v2.
+    # CyKive 0.6.0 or later (the release CyOrbe is validated against): its CySkalyr adapter, and the
+    # delta encoding of the reference bytes of tests/data/format-0.5.
     if(CYORBE_ENABLE_CYKIVE STREQUAL "ON")
-        find_package(CyKive 0.5.0 CONFIG REQUIRED)
+        find_package(CyKive 0.6.0 CONFIG REQUIRED)
     else()
-        find_package(CyKive 0.5.0 CONFIG QUIET)
+        find_package(CyKive 0.6.0 CONFIG QUIET)
         if(NOT CyKive_FOUND AND CyKive_CONSIDERED_VERSIONS)
-            message(WARNING "CyOrbe::CyKive is not built: it requires CyKive 0.5.0 or later, found ${CyKive_CONSIDERED_VERSIONS}.")
+            message(WARNING "CyOrbe::CyKive is not built: it requires CyKive 0.6.0 or later, found ${CyKive_CONSIDERED_VERSIONS}.")
         endif()
     endif()
     if(CyKive_FOUND)
@@ -98,7 +101,7 @@ if(NOT CYORBE_ENABLE_CYKIVE STREQUAL "OFF" AND EXISTS "${CMAKE_CURRENT_SOURCE_DI
                 "CyOrbe::CyKive cannot be built: ${_cyorbe_adapter_problem}.\n"
                 "CyOrbe's persistence (world documents, prefab assets and patches, sector files, replication, "
                 "rollback) stores CySkalyr types through CyKive's CySkalyr adapter: ${CYORBE_CYKIVE_ADAPTER_EXPECTED}. "
-                "Install CyKive 0.5.0 or later built with -DCYKIVE_WITH_CYSKALYR=ON, or configure with "
+                "Install CyKive 0.6.0 or later built with -DCYKIVE_WITH_CYSKALYR=ON, or configure with "
                 "-DCYORBE_ENABLE_CYKIVE=OFF (Core and CAbi do not need CyKive).")
             string(JOIN "" _cyorbe_adapter_message ${_cyorbe_adapter_message})
             if(CYORBE_ENABLE_CYKIVE STREQUAL "ON")
@@ -487,7 +490,7 @@ if(CYORBE_BUILD_TESTS)
         add_executable(CyOrbeFormatBytesTests tests/FormatBytesRegression.cpp)
         target_link_libraries(CyOrbeFormatBytesTests PRIVATE CyOrbe::CyKive)
         target_compile_definitions(CyOrbeFormatBytesTests PRIVATE
-            CYORBE_FORMAT_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/data/format-v2")
+            CYORBE_FORMAT_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
         cyorbe_apply_compile_options(CyOrbeFormatBytesTests)
         add_test(NAME CyOrbe.FormatBytesRegression COMMAND CyOrbeFormatBytesTests)
     endif()
