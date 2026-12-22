@@ -41,6 +41,6 @@ Every Cyngine library shares one frame: **+X forward, +Y right, +Z up, left-hand
 5. **`cyorbe/world/`**:
    - `Prefab.h`: in-memory hierarchical Prefabs, `InstanceOf` instantiation, local overrides, and automatic propagation.
    - `SectorManager.h`: in-memory sectors (`cyskalyr::SectorCoord`, i64 x 3, `cyskalyr::sectorOf`, 65 536 cm cubes by default) backed by fragmenting `InSector` relations.
-   - `World.h`: unified façade + canonical `stateHash64()`.
+   - `World.h`: unified façade + canonical `stateHash64()`. Padding bytes are left out of it; a component that is not trivially copyable counts by its presence only, unless its `ComponentTraits<T>::hash(value, seed)` says more.
 6. **`cyorbe/c_api/`**:
    - `cyorbe_c.h`: pure C99/C11 ABI (`CyOrbe::CAbi`) for scripting & FFI hosts.

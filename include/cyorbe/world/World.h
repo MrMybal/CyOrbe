@@ -302,6 +302,11 @@ public:
     // Determinism verification
     // -------------------------------------------------------------------------
     /// Computes a deterministic 64-bit hash of the world state in canonical EntityId::index() order.
+    /// The entities, what they have, the relations and the values. Two equal states give one hash on
+    /// two machines, within limits that are the types': a type that is not trivially copyable counts
+    /// by its presence only unless ComponentTraits<T>::hash says more (TypeInfo::canHash tells), a
+    /// pointer or a handle never compares, and the bytes of a dynamic component are taken as they are
+    /// (its owner zeroes the padding).
     [[nodiscard]] uint64_t stateHash64() const noexcept;
 
     // -------------------------------------------------------------------------

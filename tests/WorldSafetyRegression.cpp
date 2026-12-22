@@ -20,6 +20,19 @@ void addOtherTwin(cyorbe::World& world, cyorbe::EntityId entity);
 bool seesOtherData(cyorbe::World& world, cyorbe::EntityId entity);
 void recordOtherData(cyorbe::ThreadCommandBuffer& buffer, cyorbe::EntityId entity);
 
+// Not trivially copyable: says itself what counts in the hash of a world.
+struct Script {
+    std::string source;
+    int cachedLine{0}; // not part of the state
+};
+template <>
+struct cyorbe::ComponentTraits<Script> {
+    static constexpr std::string_view kCustomName = "test.Script";
+    static void hash(const Script& script, uint64_t& seed) noexcept {
+        seed = cyorbe::hashBytes64(script.source.data(), script.source.size(), seed);
+    }
+};
+
 namespace {
 
 int gFailures = 0;
@@ -571,6 +584,44 @@ void testParentCyclesAreRefused() {
     CHECK(world.childrenOf(instance).size() == 1u);
 }
 
+struct Padded {
+    uint8_t a;
+    uint32_t b; // three bytes of padding before it
+    double c;
+    uint16_t d; // six after it
+};
+
+// B14: the bytes between the fields are no part of the state.
+void testStateHashIgnoresPadding() {
+    const auto hashOf = [](int filler, double c) {
+        cyorbe::World world;
+        world.registerComponent<Padded>();
+        const auto e = world.createEntity();
+        alignas(Padded) unsigned char bytes[sizeof(Padded)];
+        std::memset(bytes, filler, sizeof bytes);
+        auto* value = reinterpret_cast<Padded*>(bytes);
+        value->a = 1u;
+        value->b = 2u;
+        value->c = c;
+        value->d = 4u;
+        world.addRaw(e, cyorbe::componentIdOf<Padded>(), bytes);
+        return world.stateHash64();
+    };
+    CHECK(hashOf(0x00, 3.0) == hashOf(0xFF, 3.0));
+    CHECK(hashOf(0x00, 3.0) != hashOf(0x00, 3.5));
+}
+
+// B14: a type that is not trivially copyable is in the hash when its traits say how.
+void testStateHashOfTheTraits() {
+    const auto hashOf = [](const char* source, int cachedLine) {
+        cyorbe::World world;
+        world.add<Script>(world.createEntity(), Script{source, cachedLine});
+        return world.stateHash64();
+    };
+    CHECK(hashOf("a", 1) != hashOf("b", 1));
+    CHECK(hashOf("a", 1) == hashOf("a", 2));
+}
+
 // B10: two types under one name in one world stop the program with a message. Run one by one
 // (--expect-panic), each ends in the handler.
 void panicOnAdd() {
@@ -619,6 +670,8 @@ constexpr TestCase kCases[] = {
     {"B12-remove", testRemoveFromOnRemove},
     {"B12-relation", testRelationToAnEntityBeingDestroyed},
     {"B13-cycle", testParentCyclesAreRefused},
+    {"B14-padding", testStateHashIgnoresPadding},
+    {"B14-traits", testStateHashOfTheTraits},
 };
 
 constexpr TestCase kPanics[] = {

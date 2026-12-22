@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cyorbe/core/Hash.h"
+#include "cyorbe/core/Padding.h"
 
 #include <cassert>
 #include <cstddef>
@@ -43,6 +44,11 @@ inline constexpr ComponentId kPairComponentBit   = (1ULL << 63);
 /// a world never share a name: the second one to be registered stops the program (CY_PANIC). That
 /// happens to types of anonymous namespaces, which the compiler names alike in every source file:
 /// give one of them its own name here.
+///
+/// A specialization may also say what counts in World::stateHash64():
+///     static void hash(const T& value, uint64_t& seed) noexcept;
+/// Without it a trivially copyable type is hashed by its bytes, the padding between its fields left out,
+/// and a type that is not (a string, a vector) is not in the hash at all.
 template <typename T>
 struct ComponentTraits {
     static constexpr std::string_view kCustomName{};
@@ -209,9 +215,20 @@ struct TypeInfo {
                 }
             };
 
-            if constexpr (std::is_trivially_copyable_v<CleanT>) {
+            if constexpr (requires(const CleanT& value, uint64_t& seed) { ComponentTraits<CleanT>::hash(value, seed); }) {
                 info.hashValue = [](const void* ptr, uint64_t& seed) noexcept {
-                    seed = hashBytes64(ptr, sizeof(CleanT), seed);
+                    ComponentTraits<CleanT>::hash(*static_cast<const CleanT*>(ptr), seed);
+                };
+            } else if constexpr (std::is_trivially_copyable_v<CleanT>) {
+                info.hashValue = [](const void* ptr, uint64_t& seed) noexcept {
+                    if constexpr (std::has_unique_object_representations_v<CleanT>) {
+                        seed = hashBytes64(ptr, sizeof(CleanT), seed);
+                    } else {
+                        alignas(CleanT) unsigned char bytes[sizeof(CleanT)];
+                        std::memcpy(bytes, ptr, sizeof(CleanT));
+                        detail::clearPadding(reinterpret_cast<CleanT*>(bytes));
+                        seed = hashBytes64(bytes, sizeof(CleanT), seed);
+                    }
                 };
             }
 
@@ -286,6 +303,11 @@ struct TypeInfo {
         if (destruct != nullptr) {
             destruct(ptr);
         }
+    }
+
+    /// Whether the value of the component is in World::stateHash64(), and not its presence only.
+    [[nodiscard]] bool canHash() const noexcept {
+        return isTag || size == 0 || hashValue != nullptr || isTriviallyCopyable;
     }
 
     void hashAt(const void* ptr, uint64_t& seed) const noexcept {
