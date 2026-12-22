@@ -47,6 +47,9 @@ public:
     /// A component that can be moved but not copied has its default value on the clone, or is left out.
     [[nodiscard]] EntityId cloneEntityFrom(const World& srcWorld, EntityId srcEntity,
                                            ComponentId extraTagOrPair = kInvalidComponentId);
+    /// False when the entity is not alive, or is being destroyed already: from an OnRemove callback of
+    /// its own, or of an entity destroyed with it. Until the callbacks are done it is alive, and
+    /// addRelation refuses it.
     bool destroyEntity(EntityId entity);
     [[nodiscard]] bool isAlive(EntityId entity) const noexcept { return entities_.isAlive(entity); }
     [[nodiscard]] uint32_t entityCount() const noexcept { return entities_.aliveCount(); }
@@ -346,6 +349,9 @@ private:
         ptr = static_cast<CleanT*>(notifyComponentMutation(entity, info.id, ptr, isNew, true));
         return ptr != nullptr ? *ptr : discardSlot<CleanT>();
     }
+    /// Runs the OnRemove callbacks of a component that is about to go. False when they are running
+    /// already: this is one of them, and the removal that called it goes on.
+    bool notifyRemoval(EntityId entity, ComponentId compId);
     /// Prefab bookkeeping and observers after a component or a tag was added or set. Returns where the
     /// data is once they ran, or nullptr when the entity no longer has it (always for a tag).
     void* notifyComponentMutation(EntityId entity, ComponentId compId, void* data, bool isAdd, bool isSet);
@@ -368,6 +374,8 @@ private:
     uint64_t currentTick_{1};
     uint64_t contentId_{0};
     bool wasAlreadyPresent_{false};
+    /// The components whose OnRemove is running, from the outermost one in: a few at most.
+    std::vector<std::pair<EntityId, ComponentId>> removing_;
 
     /// add<T>() on an entity that is not alive returns a reference to this slot of the world, one
     /// per C++ type. Not by the address of a constant per type: a linker that merges equal constants

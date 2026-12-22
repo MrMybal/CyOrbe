@@ -5,6 +5,11 @@
 
 namespace cyorbe {
 
+namespace {
+constexpr uint8_t kAlive = 1u;
+constexpr uint8_t kBeingDestroyed = 2u; // alive all the same
+} // namespace
+
 void EntityPool::reserve(uint32_t capacity) {
     generations_.reserve(capacity);
     flags_.reserve(capacity);
@@ -31,12 +36,12 @@ EntityId EntityPool::create(EntityFlag flags) {
         freeList_.pop_back();
         gen = generations_[idx];
         flags_[idx] = rawFlags;
-        alive_[idx] = 1u;
+        alive_[idx] = kAlive;
     } else {
         idx = static_cast<uint32_t>(generations_.size());
         generations_.push_back(1u);
         flags_.push_back(rawFlags);
-        alive_.push_back(1u);
+        alive_.push_back(kAlive);
         gen = 1u;
     }
 
@@ -69,7 +74,7 @@ EntityId EntityPool::createAt(EntityId id) {
     const uint16_t rawFlags = static_cast<uint16_t>(id.flags());
     generations_[idx] = id.generation();
     flags_[idx] = rawFlags;
-    alive_[idx] = 1u;
+    alive_[idx] = kAlive;
     ++aliveCount_;
     return EntityId::make(idx, id.generation(), static_cast<EntityFlag>(rawFlags));
 }
@@ -97,6 +102,24 @@ bool EntityPool::destroy(EntityId id) {
     freeList_.push_back(idx);
     --aliveCount_;
     return true;
+}
+
+bool EntityPool::beginDestroy(EntityId id) noexcept {
+    if (!isAlive(id) || alive_[id.index()] == kBeingDestroyed) {
+        return false;
+    }
+    alive_[id.index()] = kBeingDestroyed;
+    return true;
+}
+
+void EntityPool::endDestroy(EntityId id) noexcept {
+    if (isAlive(id)) {
+        alive_[id.index()] = kAlive;
+    }
+}
+
+bool EntityPool::isBeingDestroyed(EntityId id) const noexcept {
+    return isAlive(id) && alive_[id.index()] == kBeingDestroyed;
 }
 
 bool EntityPool::isAlive(EntityId id) const noexcept {

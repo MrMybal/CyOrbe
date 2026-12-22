@@ -462,6 +462,79 @@ void testATypeHasOneName() {
     CHECK(!world.has<Health>(e));
 }
 
+// B12: a component that a callback took away has no OnRemove of its own any more.
+void testDestroyedEntityLosesAComponentOnTheWay() {
+    cyorbe::World world;
+    int bars = 0, healths = 0;
+    // Whichever comes first removes the other one, which is told by that removal, once.
+    world.onRemove<Bar>([&](cyorbe::World& w, cyorbe::EntityId e, const Bar& bar) {
+        CHECK(bar.value == 1);
+        ++bars;
+        w.remove<Health>(e);
+    });
+    world.onRemove<Health>([&](cyorbe::World& w, cyorbe::EntityId e, const Health& health) {
+        CHECK(health.value == 2);
+        ++healths;
+        w.remove<Bar>(e);
+    });
+    const auto e = world.createEntity();
+    world.add<Bar>(e, 1);
+    world.add<Health>(e, 2);
+    CHECK(world.destroyEntity(e));
+    CHECK(!world.isAlive(e) && bars == 1 && healths == 1);
+}
+
+// B12: an entity that is being destroyed is not destroyed a second time by its callbacks.
+void testDestroyFromOnRemove() {
+    cyorbe::World world;
+    int bars = 0, healths = 0;
+    cyorbe::EntityId parent = world.createEntity();
+    const auto child = world.createEntity();
+    world.add<Health>(parent, 7);
+    world.add<Bar>(child, 1);
+    world.addRelation<cyorbe::ChildOf>(child, parent);
+    world.onRemove<Bar>([&](cyorbe::World& w, cyorbe::EntityId e, const Bar&) {
+        ++bars;
+        CHECK(!w.destroyEntity(e));      // itself
+        CHECK(!w.destroyEntity(parent)); // the one whose destruction brought it here
+        CHECK(w.isAlive(e) && w.isAlive(parent));
+    });
+    world.onRemove<Health>([&](cyorbe::World&, cyorbe::EntityId, const Health&) { ++healths; });
+    CHECK(world.destroyEntity(parent));
+    CHECK(!world.isAlive(child) && !world.isAlive(parent) && bars == 1 && healths == 1);
+    CHECK(world.entityCount() == 0u);
+}
+
+// B12: the same for a component that is being removed.
+void testRemoveFromOnRemove() {
+    cyorbe::World world;
+    int bars = 0;
+    world.onRemove<Bar>([&](cyorbe::World& w, cyorbe::EntityId e, const Bar&) {
+        ++bars;
+        CHECK(!w.remove<Bar>(e));
+    });
+    const auto e = world.createEntity();
+    world.add<Bar>(e, 1);
+    CHECK(world.remove<Bar>(e));
+    CHECK(!world.has<Bar>(e) && bars == 1);
+    world.add<Bar>(e, 2);
+    CHECK(world.remove<Bar>(e) && bars == 2);
+}
+
+// B12: nothing is attached to an entity that is being destroyed: the relation would outlive it.
+void testRelationToAnEntityBeingDestroyed() {
+    cyorbe::World world;
+    const auto dying = world.createEntity();
+    const auto other = world.createEntity();
+    world.add<Bar>(dying, 1);
+    world.onRemove<Bar>([&](cyorbe::World& w, cyorbe::EntityId e, const Bar&) {
+        CHECK(!w.addRelation<cyorbe::ChildOf>(other, e));
+        CHECK(!w.addRelation<cyorbe::ChildOf>(e, other));
+    });
+    CHECK(world.destroyEntity(dying));
+    CHECK(world.childrenOf(other).empty() && !world.parentOf(other).isValid());
+}
+
 // B10: two types under one name in one world stop the program with a message. Run one by one
 // (--expect-panic), each ends in the handler.
 void panicOnAdd() {
@@ -505,6 +578,10 @@ constexpr TestCase kCases[] = {
     {"B9-commands", testCommandsMoveTheirValue},
     {"B10-names", testTypesOfTheSameNameAreNotMixed},
     {"B11-name", testATypeHasOneName},
+    {"B12-lost", testDestroyedEntityLosesAComponentOnTheWay},
+    {"B12-destroy", testDestroyFromOnRemove},
+    {"B12-remove", testRemoveFromOnRemove},
+    {"B12-relation", testRelationToAnEntityBeingDestroyed},
 };
 
 constexpr TestCase kPanics[] = {

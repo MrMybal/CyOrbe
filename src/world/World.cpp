@@ -190,9 +190,16 @@ EntityId World::cloneEntityFrom(const World& srcWorld, EntityId srcEntity, Compo
 }
 
 bool World::destroyEntity(EntityId entity) {
-    if (!entities_.isAlive(entity)) {
+    if (!entities_.beginDestroy(entity)) {
         return false;
     }
+    // Should a callback throw, the entity can be destroyed again. Nothing to take back otherwise.
+    struct Unmark {
+        EntityPool& entities;
+        EntityId entity;
+        ~Unmark() { entities.endDestroy(entity); }
+    } unmark{entities_, entity};
+    const uint64_t content = contentId_; // a callback may clear the world
 
     // 1. Handle incoming relations (OnDeleteTarget::Cascade / Remove / Keep)
     const auto incoming = relations_.allIncoming(entity);
@@ -217,8 +224,7 @@ bool World::destroyEntity(EntityId entity) {
         }
     }
 
-    // Re-check liveness in case an observer destroyed this entity re-entrantly
-    if (!entities_.isAlive(entity)) {
+    if (contentId_ != content) {
         return true;
     }
 
@@ -231,11 +237,13 @@ bool World::destroyEntity(EntityId entity) {
         if (loc.isValid()) {
             const std::vector<ComponentId> comps = loc.archetype->signature().ids;
             for (ComponentId cid : comps) {
-                if (isPairComponentId(cid)) {
-                    continue;
+                if (isPairComponentId(cid) || !hasRaw(entity, cid)) {
+                    continue; // hasRaw: a callback may have removed it, which has told its observers
                 }
-                void* ptr = getMutRawNoOverride(entity, cid);
-                observers_.trigger(*this, ObserverEvent::OnRemove, cid, entity, ptr);
+                notifyRemoval(entity, cid);
+                if (contentId_ != content) {
+                    return true;
+                }
             }
         }
     }
@@ -481,6 +489,21 @@ bool World::addTagRaw(EntityId entity, ComponentId tagOrPairId) {
     return true;
 }
 
+bool World::notifyRemoval(EntityId entity, ComponentId compId) {
+    const std::pair<EntityId, ComponentId> removal{EntityId{entity.identityKey()}, compId};
+    if (std::find(removing_.begin(), removing_.end(), removal) != removing_.end()) {
+        return false;
+    }
+    struct Pop {
+        std::vector<std::pair<EntityId, ComponentId>>& removing;
+        ~Pop() { removing.pop_back(); }
+    };
+    removing_.push_back(removal);
+    const Pop pop{removing_};
+    observers_.trigger(*this, ObserverEvent::OnRemove, compId, entity, getMutRawNoOverride(entity, compId));
+    return true;
+}
+
 bool World::removeRaw(EntityId entity, ComponentId compId) {
     if (!entities_.isAlive(entity)) {
         return false;
@@ -491,8 +514,9 @@ bool World::removeRaw(EntityId entity, ComponentId compId) {
     }
 
     if (!isPairComponentId(compId)) {
-        void* dataPtr = getMutRawNoOverride(entity, compId);
-        observers_.trigger(*this, ObserverEvent::OnRemove, compId, entity, dataPtr);
+        if (!notifyRemoval(entity, compId)) {
+            return false;
+        }
         if (!entities_.isAlive(entity)) {
             return true;
         }
@@ -572,6 +596,9 @@ void* World::getMutRaw(EntityId entity, ComponentId compId) noexcept {
 bool World::addRelation(EntityId source, RelationId rel, EntityId target) {
     if (!entities_.isAlive(source) || !entities_.isAlive(target) || source.index() == target.index()) {
         return false;
+    }
+    if (entities_.isBeingDestroyed(source) || entities_.isBeingDestroyed(target)) {
+        return false; // their relations are detached already: this one would outlive them
     }
 
     EntityId replacedTarget = EntityId::null();

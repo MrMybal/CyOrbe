@@ -118,6 +118,12 @@ public:
     [[nodiscard]] EntityId createAt(EntityId id);
     bool destroy(EntityId id);
 
+    /// Notes that an alive entity is being destroyed: it stays alive until destroy(). False when it is
+    /// not alive, or noted already. endDestroy() takes the note back (a destruction that threw).
+    bool beginDestroy(EntityId id) noexcept;
+    void endDestroy(EntityId id) noexcept;
+    [[nodiscard]] bool isBeingDestroyed(EntityId id) const noexcept;
+
     [[nodiscard]] bool isAlive(EntityId id) const noexcept;
     [[nodiscard]] bool isIndexAlive(uint32_t index) const noexcept;
 
@@ -139,7 +145,7 @@ public:
 private:
     std::vector<uint32_t> generations_;
     std::vector<uint16_t> flags_;
-    std::vector<uint8_t> alive_;
+    std::vector<uint8_t> alive_; // 0, kAlive or kBeingDestroyed
     std::vector<uint32_t> freeList_;
     /// index -> the generation that comes next, for the entities made alive again by createAt().
     std::unordered_map<uint32_t, uint32_t> resumedGenerations_;
