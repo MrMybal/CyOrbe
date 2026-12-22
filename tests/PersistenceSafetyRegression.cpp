@@ -680,6 +680,43 @@ void testTagBecameData() {
     CHECK(target.has<Shield>(other) && target.get<Shield>(other)->strength == 7);
 }
 
+// C3: what a document holds and the registry does not know is named.
+void testUnknownTypesAreNamed() {
+    cyorbe::PersistenceRegistry full = makeSaveRegistry();
+    full.registerTag<ShieldTag>("test.ShieldTag");
+    cyorbe::World source;
+    cyorbe::SectorManager sectors(1000.0);
+    for (int i = 0; i < 2; ++i) {
+        const auto e = source.createEntity();
+        source.add<Life>(e, i);
+        source.add<Title>(e, Title{"t"});
+        source.add<ShieldTag>(e);
+        sectors.assignEntity(source, e, kSectorA);
+    }
+    const Document document = saveBoth(source, full);
+    cyorbe::PersistenceRegistry partial;
+    partial.registerComponent<Life>();
+    const std::vector<std::string> expected{"test.ShieldTag", "test.Title"};
+    for (const bool binary : {true, false}) {
+        cyorbe::World world;
+        std::vector<std::string> unknown;
+        cyorbe::WorldLoadOptions options{};
+        options.unknownTypes = &unknown;
+        CHECK(loadOne(document, binary, world, partial, options).ok());
+        std::sort(unknown.begin(), unknown.end());
+        CHECK(unknown == expected);
+    }
+    cyorbe::MemorySectorStorage storage;
+    CHECK(cyorbe::SectorStreamer(full, storage).unloadSector(source, sectors, kSectorA, true).ok());
+    cyorbe::SectorStreamer streamer(partial, storage);
+    streamer.requestLoadSector(kSectorA);
+    streamer.waitAll();
+    CHECK(streamer.mergeReadySectors(source, sectors).ok());
+    std::vector<std::string> unknown = streamer.unknownTypes();
+    std::sort(unknown.begin(), unknown.end());
+    CHECK(unknown == expected);
+}
+
 struct OtherLife {
     int points{0};
 };
@@ -715,6 +752,7 @@ constexpr TestCase kCases[] = {
     {"B13-rollback", testRollbackParentCycle},
     {"C1-failure", testFailedLoadLeavesNothing},
     {"C2-tag", testTagBecameData},
+    {"C3-unknown", testUnknownTypesAreNamed},
 };
 
 } // namespace

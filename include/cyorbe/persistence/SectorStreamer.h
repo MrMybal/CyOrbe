@@ -10,6 +10,7 @@
 #include <memory>
 #include <mutex>
 #include <span>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -129,12 +130,17 @@ public:
     /// target arrives, and saved with its source until then.
     [[nodiscard]] std::span<const UnresolvedRelation> pendingRelations() const noexcept { return pendingRelations_; }
 
+    /// The component types the merged sectors held and the registry does not know, once each: the
+    /// sector saved again would not have them.
+    [[nodiscard]] const std::vector<std::string>& unknownTypes() const noexcept { return unknownTypes_; }
+
 private:
     struct StagedSector {
         cyskalyr::SectorCoord coord{};
         std::unique_ptr<World> stagingWorld;
         EntityRemapContext stagingRemap;
         std::vector<UnresolvedRelation> unresolvedRelations; ///< of the staging entities
+        std::vector<std::string> unknownTypes;
         Status status{Status::success()};
     };
 
@@ -161,6 +167,7 @@ private:
     std::unordered_map<cyskalyr::SectorCoord, std::future<StagedSector>, SectorCoordHash> inFlight_;
     BackgroundRunner runner_;
     std::vector<UnresolvedRelation> pendingRelations_;
+    std::vector<std::string> unknownTypes_;
     uint64_t pendingContentId_{0}; ///< World::contentId() of the world their sources are in
     std::vector<std::future<void>> loaders_; ///< CyOrbe's own loading threads (no runner), joined
 };

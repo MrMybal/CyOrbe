@@ -195,6 +195,7 @@ void SectorStreamer::requestLoadSector(cyskalyr::SectorCoord coord) {
         WorldLoadOptions loadOpts{};
         loadOpts.clearWorldBeforeLoad = true;
         loadOpts.unresolvedRelations = &staged.unresolvedRelations;
+        loadOpts.unknownTypes = &staged.unknownTypes;
         staged.status = serializer.loadBinary(
             bytesRes.value(), *staged.stagingWorld, loadOpts, &staged.stagingRemap);
         return staged;
@@ -321,6 +322,12 @@ Expected<uint32_t> SectorStreamer::mergeSingleSector(
             }
         }
         merged.entities.push_back(dstEnt);
+    }
+
+    for (std::string& name : staged.unknownTypes) {
+        if (std::find(unknownTypes_.begin(), unknownTypes_.end(), name) == unknownTypes_.end()) {
+            unknownTypes_.push_back(std::move(name));
+        }
     }
 
     // Pass 2: transfer intra-sector relations (ChildOf, InstanceOf, custom)

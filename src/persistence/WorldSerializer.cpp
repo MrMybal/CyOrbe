@@ -443,6 +443,13 @@ void loadOverrides(World& world, EntityId e, const std::vector<std::string>& nam
     world.prefabs().setOverriddenComponents(e, components);
 }
 
+void noteUnknownType(const WorldLoadOptions& opts, const std::string& typeName) {
+    if (opts.unknownTypes != nullptr &&
+        std::find(opts.unknownTypes->begin(), opts.unknownTypes->end(), typeName) == opts.unknownTypes->end()) {
+        opts.unknownTypes->push_back(typeName);
+    }
+}
+
 // Takes back what a load had put in the world, unless it went to its end.
 class LoadInProgress {
 public:
@@ -638,6 +645,7 @@ Status WorldSerializer::loadBinary(
             }
             const ComponentCodec* codec = registry_->findByName(compRec.typeName);
             if (codec == nullptr) {
+                noteUnknownType(opts, compRec.typeName);
                 continue;
             }
             if (compRec.isTag || codec->isTag) {
@@ -885,6 +893,8 @@ Status WorldSerializer::loadJson(
                         } else {
                             world.addTagRaw(e, codec->componentId);
                         }
+                    } else {
+                        noteUnknownType(opts, *s);
                     }
                 }
             }
@@ -894,6 +904,7 @@ Status WorldSerializer::loadJson(
             for (const auto& [typeName, compVal] : *cit->second.asObject()) {
                 const ComponentCodec* codec = registry_->findByName(typeName);
                 if (codec == nullptr) {
+                    noteUnknownType(opts, typeName);
                     continue;
                 }
                 if (codec->isTag) { // written when the type had data, as in loadBinary

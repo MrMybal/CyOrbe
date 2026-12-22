@@ -460,6 +460,10 @@ struct WorldLoadOptions {
     /// Receives the relations whose target is there and that the world refuses: a ChildOf that would
     /// make an entity its own ancestor. The rest of the document is loaded.
     std::vector<UnresolvedRelation>* refusedRelations{nullptr};
+    /// Receives, once each and in the order they are met, the names of the component types the
+    /// document holds and the registry does not know. They are left out of the world: without this
+    /// list nothing says so, and the next save of the world does not have them.
+    std::vector<std::string>* unknownTypes{nullptr};
 };
 
 /// Complete binary (.cykive) and JSON world/scene serializer with automatic EntityRef remapping
