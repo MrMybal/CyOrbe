@@ -62,7 +62,9 @@ public:
     /// Registers an explicit binding (entity <-> persistentId).
     void bind(EntityId entity, uint64_t persistentId);
 
-    /// Returns existing persistentId for `entity`, or assigns a new deterministic one.
+    /// Returns existing persistentId for `entity`, or assigns a new deterministic one (see
+    /// stopAssigningIds). Values you choose for PersistentId are best large (random 64-bit numbers):
+    /// an automatic id of a table may already have a small one.
     [[nodiscard]] uint64_t getOrAssignPersistentId(const World& world, EntityId entity);
 
     [[nodiscard]] uint64_t findPersistentId(EntityId entity) const noexcept;
@@ -76,6 +78,16 @@ public:
     /// Resolves `ref.persistentId -> ref.entity` after deserialization.
     void decodeRef(EntityRef& ref) const noexcept;
 
+    /// findEntity() asks `other` for the ids that are not bound here. Not owned; null for none.
+    void setFallback(const EntityRemapContext* other) noexcept { fallback_ = other; }
+
+    /// For ids that mean nothing outside of one document: from now on, an entity that is not bound and
+    /// has no PersistentId gets no id (0) instead of a new one. The automatic ids already given would
+    /// otherwise continue with numbers that name other entities in another document.
+    void stopAssigningIds() noexcept { assignsIds_ = false; }
+    /// Makes the automatic ids skip a value, without binding it.
+    void reserveId(uint64_t persistentId) { persistentToEntity_.try_emplace(persistentId, EntityId::null()); }
+
     void setNextAutoId(uint64_t nextId) noexcept { nextAutoId_ = nextId; }
     [[nodiscard]] uint64_t nextAutoId() const noexcept { return nextAutoId_; }
 
@@ -83,6 +95,8 @@ private:
     std::unordered_map<uint64_t, uint64_t> entityToPersistent_;
     std::unordered_map<uint64_t, EntityId> persistentToEntity_;
     uint64_t nextAutoId_{1ULL};
+    const EntityRemapContext* fallback_{nullptr};
+    bool assignsIds_{true};
 };
 
 } // namespace cyorbe

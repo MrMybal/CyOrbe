@@ -100,13 +100,15 @@ public:
     /// damaged): the others used to be dropped, their load request gone. The error of the first
     /// sector that failed is returned once the others are in the world.
     /// The EntityRef fields of the merged components are resolved once the whole batch is in the
-    /// world, from their persistent id: with `globalRemap`, to any entity it knows (bind the live
-    /// entities in it first for references that leave the batch); without, to the entities of the
-    /// batch only, and a reference that leaves it is left null with its persistent id -- it used
+    /// world, from their persistent id: to the entities of the same file first, then with
+    /// `globalRemap` to any entity it knows (bind the live entities in it first for references that
+    /// leave the batch); without, to the entities of the batch that have a PersistentId, and a reference that leaves it is left null with its persistent id -- it used
     /// to keep the index the entity had in the staging world, which names another entity, or
     /// none, in the target world.
     /// A relation that leaves its sector is made with the live entity that `globalRemap` or a
     /// PersistentId names; while there is none, it waits in pendingRelations().
+    /// The merged entities are bound in `globalRemap` under the id of their file, except where that id
+    /// already names another live entity.
     [[nodiscard]] Expected<uint32_t> mergeReadySectors(
         World& targetWorld,
         SectorManager& sectors,
@@ -136,12 +138,19 @@ private:
         Status status{Status::success()};
     };
 
+    /// The entities of one file, in the target world.
+    struct MergedSector {
+        EntityRemapContext ids; ///< the ids of the file: two files may give the same id to two entities
+        std::vector<EntityId> entities;
+    };
+
     Expected<uint32_t> mergeSingleSector(
         StagedSector& staged,
         World& targetWorld,
         SectorManager& sectors,
-        EntityRemapContext& remap,
-        std::vector<EntityId>& mergedEntities);
+        EntityRemapContext& batchRemap,
+        bool callersTable,
+        MergedSector& merged);
 
     void resolvePendingRelations(World& world, const EntityRemapContext* globalRemap);
 

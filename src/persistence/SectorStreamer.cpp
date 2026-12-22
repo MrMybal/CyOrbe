@@ -269,8 +269,9 @@ Expected<uint32_t> SectorStreamer::mergeSingleSector(
     StagedSector& staged,
     World& targetWorld,
     SectorManager& sectors,
-    EntityRemapContext& remap,
-    std::vector<EntityId>& mergedEntities) {
+    EntityRemapContext& batchRemap,
+    bool callersTable,
+    MergedSector& merged) {
     if (!staged.status.ok()) {
         return staged.status;
     }
@@ -310,9 +311,16 @@ Expected<uint32_t> SectorStreamer::mergeSingleSector(
         // of the batch are resolved with (mergeReadySectors).
         const uint64_t pid = staged.stagingRemap.findPersistentId(srcEnt);
         if (pid != 0ULL) {
-            remap.bind(dstEnt, pid);
+            merged.ids.bind(dstEnt, pid);
+            // For the other files. Without a table the numbers given to the entities that have no
+            // PersistentId start from 1 in each of them, and mean nothing outside.
+            const auto* explicitId = targetWorld.get<PersistentId>(dstEnt);
+            const EntityId holder = batchRemap.findEntity(pid);
+            if ((callersTable || (explicitId != nullptr && explicitId->uuid == pid)) && !targetWorld.isAlive(holder)) {
+                batchRemap.bind(dstEnt, pid);
+            }
         }
-        mergedEntities.push_back(dstEnt);
+        merged.entities.push_back(dstEnt);
     }
 
     // Pass 2: transfer intra-sector relations (ChildOf, InstanceOf, custom)
@@ -419,9 +427,9 @@ Expected<uint32_t> SectorStreamer::mergeReadySectors(
 
     // Without a caller's table, one for the batch: the references between its entities are still
     // repaired (see the header).
-    EntityRemapContext batchRemap;
-    EntityRemapContext& remap = globalRemap != nullptr ? *globalRemap : batchRemap;
-    std::vector<EntityId> mergedEntities;
+    EntityRemapContext ownRemap;
+    EntityRemapContext& batchRemap = globalRemap != nullptr ? *globalRemap : ownRemap;
+    std::vector<MergedSector> mergedSectors(readySectors.size());
     if (pendingContentId_ != targetWorld.contentId()) {
         pendingRelations_.clear(); // their sources went with the former content
         pendingContentId_ = targetWorld.contentId();
@@ -429,8 +437,9 @@ Expected<uint32_t> SectorStreamer::mergeReadySectors(
 
     uint32_t totalMerged = 0u;
     Status firstError = Status::success();
-    for (auto& staged : readySectors) {
-        auto res = mergeSingleSector(staged, targetWorld, sectors, remap, mergedEntities);
+    for (size_t i = 0u; i < readySectors.size(); ++i) {
+        auto res = mergeSingleSector(readySectors[i], targetWorld, sectors, batchRemap, globalRemap != nullptr,
+                                     mergedSectors[i]);
         if (!res) {
             // The sectors after this one were taken out of the queue with it: they are merged all
             // the same, and the error is returned at the end.
@@ -443,24 +452,27 @@ Expected<uint32_t> SectorStreamer::mergeReadySectors(
         totalMerged += res.value();
     }
 
-    if (!mergedEntities.empty()) {
+    if (totalMerged != 0u) {
         resolvePendingRelations(targetWorld, globalRemap);
     }
 
     // Pass 3: the EntityRef fields, once every sector of the batch is in the world: a reference to
-    // an entity of a sector merged after its own resolves too.
-    for (const EntityId dstEnt : mergedEntities) {
-        const EntityLocation dstLoc = targetWorld.entityLocation(dstEnt);
-        if (!dstLoc.isValid()) {
-            continue;
-        }
-        for (ComponentId cid : dstLoc.archetype->signature().ids) {
-            if (isPairComponentId(cid)) {
+    // an entity of a sector merged after its own resolves too. The ids of the file come first.
+    for (MergedSector& merged : mergedSectors) {
+        merged.ids.setFallback(&batchRemap);
+        for (const EntityId dstEnt : merged.entities) {
+            const EntityLocation dstLoc = targetWorld.entityLocation(dstEnt);
+            if (!dstLoc.isValid()) {
                 continue;
             }
-            if (const ComponentCodec* codec = registry_->findById(cid);
-                codec != nullptr && codec->remapAfterLoad) {
-                codec->remapAfterLoad(targetWorld, dstEnt, remap);
+            for (ComponentId cid : dstLoc.archetype->signature().ids) {
+                if (isPairComponentId(cid)) {
+                    continue;
+                }
+                if (const ComponentCodec* codec = registry_->findById(cid);
+                    codec != nullptr && codec->remapAfterLoad) {
+                    codec->remapAfterLoad(targetWorld, dstEnt, merged.ids);
+                }
             }
         }
     }

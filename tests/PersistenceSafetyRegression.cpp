@@ -35,6 +35,10 @@ struct Title {
     std::string text;
 };
 
+struct Link {
+    cyorbe::EntityRef target{};
+};
+
 struct Owns {
     static constexpr cyorbe::RelationId id = cyorbe::stableRelationId("test.Owns");
     static constexpr std::string_view name = "test.Owns";
@@ -54,6 +58,13 @@ struct cykive::TypeSchema<Title> {
     static constexpr std::string_view kTypeName = "test.Title";
     static constexpr SchemaVersion kVersion = 1;
     static void describe(auto& s) { s.template field<1>("text", &Title::text); }
+};
+
+template <>
+struct cykive::TypeSchema<Link> {
+    static constexpr std::string_view kTypeName = "test.Link";
+    static constexpr SchemaVersion kVersion = 1;
+    static void describe(auto& s) { s.template field<1>("target", &Link::target); }
 };
 
 namespace {
@@ -219,6 +230,9 @@ cyorbe::PersistenceRegistry makeSaveRegistry() {
     cyorbe::PersistenceRegistry registry;
     registry.registerComponent<Life>();
     registry.registerComponent<Title>();
+    registry.registerComponent<Link>(
+        [](Link& link, const cyorbe::World& world, cyorbe::EntityRemapContext& remap) { remap.encodeRef(world, link.target); },
+        [](Link& link, const cyorbe::EntityRemapContext& remap) { remap.decodeRef(link.target); });
     return registry;
 }
 
@@ -365,6 +379,74 @@ void testSerializerReportsRelationsThatLeaveTheDocument() {
     }
 }
 
+// B6: two sectors saved without a table both number their entities from 1. Loaded together, the
+// references of each stay in it.
+void testSectorReferencesStayInTheirSector() {
+    const auto registry = makeSaveRegistry();
+    for (const bool withTable : {false, true}) {
+        cyorbe::MemorySectorStorage storage;
+        cyorbe::SectorStreamer streamer(registry, storage);
+        cyorbe::World world;
+        cyorbe::SectorManager sectors(1000.0);
+        const cyskalyr::SectorCoord coords[2] = {kSectorA, kSectorB};
+        for (int s = 0; s < 2; ++s) {
+            const auto target = world.createEntity();
+            const auto source = world.createEntity();
+            world.add<Life>(target, 1 + 50 * s);
+            world.add<Life>(source, 2 + 50 * s);
+            world.add<Link>(source, Link{cyorbe::EntityRef{target, 0u}});
+            CHECK(world.addRelation<Owns>(source, target));
+            CHECK(sectors.assignEntity(world, target, coords[s]) && sectors.assignEntity(world, source, coords[s]));
+        }
+        for (const auto& coord : coords) {
+            CHECK(streamer.unloadSector(world, sectors, coord, true).ok());
+        }
+        const auto live = world.createEntity();
+        cyorbe::EntityRemapContext table;
+        table.bind(live, 1u); // the number of an entity of each file
+        for (const auto& coord : coords) {
+            streamer.requestLoadSector(coord);
+        }
+        streamer.waitAll();
+        CHECK(streamer.mergeReadySectors(world, sectors, withTable ? &table : nullptr).ok());
+        for (int s = 0; s < 2; ++s) {
+            const auto source = findByPoints(world, 2 + 50 * s);
+            const auto target = findByPoints(world, 1 + 50 * s);
+            CHECK(world.get<Link>(source)->target.entity == target);
+            CHECK(world.hasRelation<Owns>(source, target));
+        }
+        CHECK(table.findEntity(1u) == live); // not taken over by an entity of a file
+    }
+}
+
+// B6: an id given for one document never names an entity from outside of it.
+void testReferencesToEntitiesOutsideOfTheDocument() {
+    const auto registry = makeSaveRegistry();
+    const cyorbe::WorldSerializer serializer(registry);
+    for (const uint64_t outsideId : {uint64_t{0}, uint64_t{1}, uint64_t{2}, uint64_t{3}}) {
+        cyorbe::World world;
+        const auto first = world.createEntity(); // numbered in the document: they have no PersistentId
+        const auto second = world.createEntity();
+        world.add<Life>(first, 1);
+        world.add<Life>(second, 2);
+        const auto outside = world.createEntity();
+        world.add<cyorbe::PersistentId>(outside, outsideId);
+        world.add<Link>(first, Link{cyorbe::EntityRef{outside, 0u}});
+        CHECK(world.addRelation<Owns>(first, outside));
+        const std::vector<cyorbe::EntityId> saved{first, second};
+        cyorbe::WorldSaveOptions options{};
+        options.entities = saved;
+        const auto bytes = serializer.saveBinary(world, options);
+        CHECK(bytes.ok());
+        cyorbe::World copy;
+        CHECK(serializer.loadBinary(bytes.value(), copy).ok());
+        const auto loaded = findByPoints(copy, 1);
+        CHECK(!copy.get<Link>(loaded)->target.entity.isValid());
+        CHECK(copy.get<Link>(loaded)->target.persistentId == outsideId);
+        CHECK(copy.relations().targets(loaded, Owns::id).empty());
+    }
+}
+
 struct TestCase {
     const char* name;
     void (*run)();
@@ -379,6 +461,8 @@ constexpr TestCase kCases[] = {
     {"B5-later", testSectorRelationsToASectorLoadedLater},
     {"B5-unnamed", testSectorSaveRefusesWhatItCannotName},
     {"B5-serializer", testSerializerReportsRelationsThatLeaveTheDocument},
+    {"B6-batch", testSectorReferencesStayInTheirSector},
+    {"B6-outside", testReferencesToEntitiesOutsideOfTheDocument},
 };
 
 } // namespace

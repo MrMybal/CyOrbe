@@ -118,14 +118,49 @@ namespace {
 // then the others, which receive automatic ids. In the other order an automatic id could take the
 // value of a PersistentId met later, and two entities would share it in the document (a relation
 // to one would be read back as a relation to the other).
-void bindPersistentIds(const World& world, const std::vector<EntityId>& entities, EntityRemapContext& remap) {
+//
+// `ownTable`: the table is the document's own, its automatic ids name nothing outside of it. They stay
+// clear of the PersistentId of the entities that are not saved, which a reference may be written with.
+void bindPersistentIds(const World& world, const std::vector<EntityId>& entities, EntityRemapContext& remap,
+                       bool ownTable) {
+    size_t explicitIds = 0u;
     for (EntityId e : entities) {
         if (const auto* pid = world.get<PersistentId>(e); pid != nullptr && pid->uuid != 0ULL) {
             (void)remap.getOrAssignPersistentId(world, e);
+            ++explicitIds;
+        }
+    }
+    const size_t automatic = entities.size() - explicitIds;
+    if (ownTable && automatic != 0u && entities.size() < world.entityCount()) {
+        std::vector<const PersistentId*> columns;
+        std::vector<uint32_t> counts;
+        uint64_t total = 0u;
+        const ComponentId idComponent = componentIdOf<PersistentId>();
+        for (const auto& archetype : world.archetypes()) {
+            if (const uint32_t column = archetype->findDataColumn(idComponent); column != UINT32_MAX) {
+                for (uint32_t c = 0u; c < archetype->chunkCount(); ++c) {
+                    columns.push_back(static_cast<const PersistentId*>(archetype->columnPtr(c, column)));
+                    counts.push_back(archetype->chunks()[c].count);
+                    total += counts.back();
+                }
+            }
+        }
+        // The automatic ids are the first free values: none is further than this.
+        const uint64_t first = remap.nextAutoId();
+        const uint64_t reach = static_cast<uint64_t>(automatic) + total;
+        for (size_t c = 0u; c < columns.size(); ++c) {
+            for (uint32_t row = 0u; row < counts[c]; ++row) {
+                if (const uint64_t id = columns[c][row].uuid; id >= first && id - first <= reach) {
+                    remap.reserveId(id);
+                }
+            }
         }
     }
     for (EntityId e : entities) {
         (void)remap.getOrAssignPersistentId(world, e);
+    }
+    if (ownTable) {
+        remap.stopAssigningIds();
     }
 }
 
@@ -135,6 +170,8 @@ void EntityRemapContext::clear() {
     entityToPersistent_.clear();
     persistentToEntity_.clear();
     nextAutoId_ = 1ULL;
+    fallback_ = nullptr;
+    assignsIds_ = true;
 }
 
 void EntityRemapContext::bind(EntityId entity, uint64_t persistentId) {
@@ -158,8 +195,10 @@ uint64_t EntityRemapContext::getOrAssignPersistentId(const World& world, EntityI
     uint64_t pid = 0ULL;
     if (const auto* comp = world.get<PersistentId>(entity); comp != nullptr && comp->uuid != 0ULL) {
         pid = comp->uuid;
+    } else if (!assignsIds_) {
+        return 0ULL;
     } else {
-        while (persistentToEntity_.find(nextAutoId_) != persistentToEntity_.end()) {
+        while (nextAutoId_ == 0ULL || persistentToEntity_.find(nextAutoId_) != persistentToEntity_.end()) {
             ++nextAutoId_;
         }
         pid = nextAutoId_++;
@@ -185,14 +224,16 @@ EntityId EntityRemapContext::findEntity(uint64_t persistentId) const noexcept {
     if (auto it = persistentToEntity_.find(persistentId); it != persistentToEntity_.end()) {
         return it->second;
     }
-    return EntityId::null();
+    return fallback_ != nullptr ? fallback_->findEntity(persistentId) : EntityId::null();
 }
 
 std::vector<EntityId> EntityRemapContext::boundEntities() const {
     std::vector<EntityId> entities;
     entities.reserve(persistentToEntity_.size());
     for (const auto& [persistentId, entity] : persistentToEntity_) {
-        entities.push_back(entity);
+        if (entity.isValid()) {
+            entities.push_back(entity);
+        }
     }
     std::sort(entities.begin(), entities.end(), [](EntityId a, EntityId b) { return a.index() < b.index(); });
     return entities;
@@ -383,7 +424,7 @@ Expected<std::vector<uint8_t>> WorldSerializer::saveBinary(
 
     // Pass 1: collect entities in canonical EntityId::index() order & bind persistentIds
     const std::vector<EntityId> entitiesToSave = entitiesToSaveOf(world, opts);
-    bindPersistentIds(world, entitiesToSave, remap);
+    bindPersistentIds(world, entitiesToSave, remap, remapCtx == nullptr);
     const SavedRelations relations(world, opts, remap, remapCtx != nullptr);
 
     cykive::WriteOptions wOpts{};
@@ -557,7 +598,7 @@ Expected<std::string> WorldSerializer::saveJson(
     EntityRemapContext& remap = remapCtx != nullptr ? *remapCtx : localRemap;
 
     const std::vector<EntityId> entitiesToSave = entitiesToSaveOf(world, opts);
-    bindPersistentIds(world, entitiesToSave, remap);
+    bindPersistentIds(world, entitiesToSave, remap, remapCtx == nullptr);
     const SavedRelations relations(world, opts, remap, remapCtx != nullptr);
 
     cykive::JsonWriteOptions jOpts{};
