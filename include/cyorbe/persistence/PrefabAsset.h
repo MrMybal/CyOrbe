@@ -38,7 +38,8 @@ public:
         EntityId instance,
         const PersistenceRegistry& registry);
 
-    /// Instantiates `prefab` and reapplies saved DeltaCodec field overrides.
+    /// Instantiates `prefab` and reapplies saved DeltaCodec field overrides. OnAdd and OnSet are called
+    /// once the patch is applied, with the values of the instance.
     /// Non-overridden fields automatically inherit any newer Prefab changes!
     [[nodiscard]] static Expected<EntityId> instantiateWithOverrides(
         World& world,
@@ -46,8 +47,16 @@ public:
         std::span<const uint8_t> overridePatchBytes,
         const PersistenceRegistry& registry);
 
-    /// Reapplies saved DeltaCodec field overrides onto an already-instantiated entity.
+    /// Reapplies saved DeltaCodec field overrides onto an already-instantiated entity. OnSet (and OnAdd
+    /// for what the entity did not have) is called once the whole patch is applied.
     [[nodiscard]] static Status applyInstanceOverrides(
+        World& world,
+        EntityId instance,
+        std::span<const uint8_t> overridePatchBytes,
+        const PersistenceRegistry& registry);
+
+private:
+    [[nodiscard]] static Status applyPatch(
         World& world,
         EntityId instance,
         std::span<const uint8_t> overridePatchBytes,

@@ -1,5 +1,6 @@
 #include "diagnostics/Trace.h"
 #include "cyorbe/persistence/PrefabAsset.h"
+#include "schedule/ObserverHold.h"
 
 #include <algorithm>
 #include <string>
@@ -241,6 +242,17 @@ Status PrefabAsset::applyInstanceOverrides(
     EntityId instance,
     std::span<const uint8_t> overridePatchBytes,
     const PersistenceRegistry& registry) {
+    ObserverHold hold(world);
+    const Status st = applyPatch(world, instance, overridePatchBytes, registry);
+    hold.release(); // after a failure too: what was applied stays
+    return st;
+}
+
+Status PrefabAsset::applyPatch(
+    World& world,
+    EntityId instance,
+    std::span<const uint8_t> overridePatchBytes,
+    const PersistenceRegistry& registry) {
     CYORBE_TRACE_SCOPE("CyOrbe.Prefab.ApplyOverrides");
     if (!world.isAlive(instance)) {
         return Status::error(StatusCode::StaleEntity, "Target instance is not alive");
@@ -300,14 +312,15 @@ Status PrefabAsset::applyInstanceOverrides(
             }
             world.prefabs().markOverridden(instance, codec->componentId);
         } else {
-            void* targetPtr = codec->getOrAddMutPtr(world, instance);
-            if (targetPtr == nullptr) {
-                return Status::error(StatusCode::InternalError, "Failed to obtain mutable component pointer");
-            }
-            Status st = codec->applyDeltaBytes(targetPtr, entry.payload, dOpts);
+            // On a copy, then set: written in place, the value would reach neither the observers nor
+            // the instances of an instance that is a prefab itself.
+            const void* current = codec->getConstPtr(world, instance);
+            const std::shared_ptr<void> value = current != nullptr ? codec->cloneValue(current) : codec->makeDefault();
+            Status st = codec->applyDeltaBytes(value.get(), entry.payload, dOpts);
             if (!st) {
                 return st;
             }
+            codec->setFromPtr(world, instance, value.get());
             world.prefabs().markOverridden(instance, codec->componentId);
         }
     }
@@ -321,11 +334,13 @@ Expected<EntityId> PrefabAsset::instantiateWithOverrides(
     std::span<const uint8_t> overridePatchBytes,
     const PersistenceRegistry& registry) {
     CYORBE_TRACE_SCOPE("CyOrbe.Prefab.InstantiateOverrides");
+    ObserverHold hold(world); // the instance is told with its own values, not first with the prefab's
     EntityId instance = world.instantiatePrefab(prefab);
     if (!instance.isValid()) {
         return Status::error(StatusCode::StaleEntity, "Failed to instantiate Prefab");
     }
-    Status st = applyInstanceOverrides(world, instance, overridePatchBytes, registry);
+    const Status st = applyPatch(world, instance, overridePatchBytes, registry);
+    hold.release();
     if (!st) {
         world.destroyEntity(instance);
         return st;

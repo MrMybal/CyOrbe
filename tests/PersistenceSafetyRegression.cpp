@@ -1261,6 +1261,55 @@ void testBrokenPacketTellsWhatItBrought() {
     CHECK(static_cast<size_t>(std::count(told->begin(), told->end(), '+')) == lives);
 }
 
+// B7, in the patch of a prefab instance: a value that changes is told, and reaches the instances of
+// an instance that is a prefab itself.
+void testPrefabPatchesTellTheirObservers() {
+    const auto registry = makeSaveRegistry();
+    for (const bool deferred : {false, true}) {
+        cyorbe::World world;
+        const auto prefab = world.createPrefab();
+        world.add<Life>(prefab, 1);
+        const auto instance = world.instantiatePrefab(prefab);
+        world.set<Life>(instance, Life{5});
+        const auto patch = cyorbe::PrefabAsset::saveInstanceOverrides(world, instance, registry);
+        CHECK(patch.ok());
+        const auto told = watchLives(world);
+        world.observers().setDeferred(deferred);
+        const auto expect = [&](std::string_view wanted) {
+            CHECK(world.observers().isDeferred() == deferred);
+            world.flushObservers();
+            CHECK(*told == wanted);
+            told->clear();
+        };
+
+        const auto other = world.instantiatePrefab(prefab);
+        expect("+1=1");
+        CHECK(cyorbe::PrefabAsset::applyInstanceOverrides(world, other, patch.value(), registry).ok());
+        expect("=5");
+        CHECK(world.isOverridden<Life>(other));
+        world.remove<Life>(other);
+        expect("-5");
+        CHECK(cyorbe::PrefabAsset::applyInstanceOverrides(world, other, patch.value(), registry).ok());
+        expect("+5=5");
+
+        // Never the value of the prefab.
+        const auto patched = cyorbe::PrefabAsset::instantiateWithOverrides(world, prefab, patch.value(), registry);
+        CHECK(patched.ok() && world.get<Life>(patched.value())->points == 5);
+        world.flushObservers();
+        CHECK(told->starts_with("+5=5") && told->find('1') == std::string::npos && told->rfind('+') == 0u);
+        told->clear();
+
+        const auto variant = world.instantiatePrefab(prefab);
+        world.add<cyorbe::PrefabTag>(variant);
+        world.setFlag(variant, cyorbe::EntityFlag::IsPrefab);
+        const auto ofVariant = world.instantiatePrefab(variant);
+        CHECK(world.get<Life>(ofVariant)->points == 1);
+        CHECK(cyorbe::PrefabAsset::applyInstanceOverrides(world, variant, patch.value(), registry).ok());
+        CHECK(world.get<Life>(variant)->points == 5 && world.get<Life>(ofVariant)->points == 5);
+        world.flushObservers();
+    }
+}
+
 struct OtherLife {
     int points{0};
 };
@@ -1296,6 +1345,7 @@ constexpr TestCase kCases[] = {
     {"B7-callbacks", testObserversOfASectorChangeTheWorld},
     {"B7-replication", testReplicasTellTheirObservers},
     {"B7-packet", testBrokenPacketTellsWhatItBrought},
+    {"B7-patch", testPrefabPatchesTellTheirObservers},
     {"B8-overrides", testCustomizedInstancesSurviveASave},
     {"B13-load", testLoadedParentCycle},
     {"B13-rollback", testRollbackParentCycle},
