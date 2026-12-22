@@ -72,6 +72,8 @@ private:
         ~InternalSyncGuard() { --depth; }
     };
 
+    /// The instance of one prefab entity, without its children.
+    [[nodiscard]] EntityId instantiateOne(World& world, EntityId prefab);
     void copyComponentFromPrefab(World& world, EntityId prefab, EntityId instance, ComponentId compId);
 
     std::unordered_map<uint32_t, std::unordered_set<ComponentId>> overrides_;

@@ -1002,6 +1002,26 @@ void testSectorIsNotLoadedTwice() {
     }
 }
 
+// B17: the size of the stack does not limit the depth of a prefab.
+void testDeepPrefabAsset() {
+    constexpr uint32_t kDepth = 50'000u;
+    cyorbe::PersistenceRegistry registry = makeSaveRegistry();
+    cyorbe::World world;
+    const auto root = world.createPrefab();
+    auto last = root;
+    for (uint32_t i = 1u; i < kDepth; ++i) {
+        const auto e = world.createPrefab();
+        world.addRelation<cyorbe::ChildOf>(e, last);
+        last = e;
+    }
+    (void)world.createEntity(); // outside of it
+    const auto bytes = cyorbe::PrefabAsset::savePrefabBinary(world, root, registry);
+    CHECK(bytes.ok());
+    cyorbe::World loaded;
+    CHECK(cyorbe::PrefabAsset::loadPrefabBinary(bytes.value(), loaded, registry).ok());
+    CHECK(loaded.entityCount() == kDepth);
+}
+
 struct OtherLife {
     int points{0};
 };
@@ -1044,6 +1064,7 @@ constexpr TestCase kCases[] = {
     {"A1-codec", testCodecIsForgotten},
     {"B15-tags", testReplicatedTags},
     {"B16-twice", testSectorIsNotLoadedTwice},
+    {"B17-asset", testDeepPrefabAsset},
 };
 
 } // namespace

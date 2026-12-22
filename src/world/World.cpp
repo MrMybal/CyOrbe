@@ -258,18 +258,57 @@ bool World::destroyEntity(EntityId entity) {
     if (!entities_.beginDestroy(entity)) {
         return false;
     }
-    // Should a callback throw, the entity can be destroyed again. Nothing to take back otherwise.
+    // One entity whose dependents (its children, with ChildOf) are destroyed before it. They are kept
+    // on a list, not on the call stack: a hierarchy may be deeper than the stack is long.
+    struct Frame {
+        EntityId entity;
+        std::vector<EntityId> dependents;
+        size_t next{0u};
+    };
+    // Should a callback throw, the entities can be destroyed again. Nothing to take back otherwise.
     struct Unmark {
         EntityPool& entities;
-        EntityId entity;
-        ~Unmark() { entities.endDestroy(entity); }
-    } unmark{entities_, entity};
+        EntityId root;
+        std::vector<Frame> frames;
+        ~Unmark() {
+            for (const Frame& frame : frames) {
+                entities.endDestroy(frame.entity);
+            }
+            entities.endDestroy(root);
+        }
+    } work{entities_, entity, {}};
     const uint64_t content = contentId_; // a callback may clear the world
 
-    // 1. Handle incoming relations (OnDeleteTarget::Cascade / Remove / Keep)
-    const auto incoming = relations_.allIncoming(entity);
-    std::vector<EntityId> cascadeDestroy;
-    for (const auto& edge : incoming) {
+    std::vector<EntityId> dependents = detachDependents(entity);
+    if (dependents.empty()) {
+        return finishDestroy(entity);
+    }
+    work.frames.push_back(Frame{entity, std::move(dependents)});
+    bool destroyed = false;
+    while (!work.frames.empty()) {
+        Frame& frame = work.frames.back();
+        if (frame.next < frame.dependents.size()) {
+            const EntityId dependent = frame.dependents[frame.next++];
+            if (entities_.beginDestroy(dependent)) { // false: gone, or on its way
+                work.frames.push_back(Frame{dependent, {}});
+                work.frames.back().dependents = detachDependents(dependent); // `frame` is void from here
+            }
+            continue;
+        }
+        const EntityId done = frame.entity;
+        destroyed = finishDestroy(done);
+        if (contentId_ != content) {
+            return true;
+        }
+        entities_.endDestroy(done);
+        work.frames.pop_back();
+    }
+    return destroyed;
+}
+
+std::vector<EntityId> World::detachDependents(EntityId entity) {
+    std::vector<EntityId> dependents;
+    for (const auto& edge : relations_.allIncoming(entity)) {
         const auto& pol = relations_.policy(edge.relation);
         // Remove the edge first to avoid re-entrancy / cycles
         relations_.remove(edge.source, edge.relation, entity);
@@ -277,26 +316,20 @@ bool World::destroyEntity(EntityId entity) {
             removeRaw(edge.source, makePairComponentId(edge.relation, entity));
         }
         if (pol.onDeleteTarget == OnDeleteTarget::Cascade) {
-            cascadeDestroy.push_back(edge.source);
+            dependents.push_back(edge.source);
         }
     }
     relations_.clearIncoming(entity);
+    return dependents;
+}
 
-    // Destroy cascaded dependents first while parent metadata is still coherent
-    for (EntityId dependent : cascadeDestroy) {
-        if (isAlive(dependent)) {
-            destroyEntity(dependent);
-        }
-    }
+bool World::finishDestroy(EntityId entity) {
+    const uint64_t content = contentId_;
 
-    if (contentId_ != content) {
-        return true;
-    }
-
-    // 2. Detach outgoing relations
+    // 1. Detach outgoing relations
     relations_.clearOutgoing(entity);
 
-    // 3. Fire OnRemove observers for every component and tag on this entity BEFORE destruction
+    // 2. Fire OnRemove observers for every component and tag on this entity BEFORE destruction
     {
         const EntityLocation loc = entityIndex_.get(entity);
         if (loc.isValid()) {
@@ -313,7 +346,7 @@ bool World::destroyEntity(EntityId entity) {
         }
     }
 
-    // 4. Clear prefab overrides & destroy entity row
+    // 3. Clear prefab overrides & destroy entity row
     prefabs_.clearAllOverrides(entity);
 
     const EntityLocation finalLoc = entityIndex_.get(entity);

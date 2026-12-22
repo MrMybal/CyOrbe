@@ -783,6 +783,98 @@ void testSystemIsRemoved() {
     CHECK(scheduler.activeSystemCount() == 0u && captured.use_count() == 1);
 }
 
+// B17: the size of the stack does not limit how deep a hierarchy is.
+constexpr uint32_t kDeep = 50'000u;
+
+std::vector<cyorbe::EntityId> makeChain(cyorbe::World& world, bool prefabs) {
+    std::vector<cyorbe::EntityId> chain;
+    chain.reserve(kDeep);
+    for (uint32_t i = 0u; i < kDeep; ++i) {
+        chain.push_back(prefabs ? world.createPrefab() : world.createEntity());
+        if (i > 0u) {
+            world.addRelation<cyorbe::ChildOf>(chain[i], chain[i - 1u]);
+        }
+    }
+    return chain;
+}
+
+void testDeepHierarchyIsDestroyed() {
+    cyorbe::World world;
+    const auto chain = makeChain(world, false);
+    world.add<Bar>(chain.back(), 1);
+    int bars = 0;
+    world.onRemove<Bar>([&](cyorbe::World& w, cyorbe::EntityId, const Bar&) {
+        ++bars;
+        CHECK(w.isAlive(chain.front()));
+    });
+    CHECK(world.destroyEntity(chain.front()));
+    CHECK(world.entityCount() == 0u && bars == 1);
+}
+
+void testDeepHierarchyIsMeasured() {
+    cyorbe::World world;
+    auto chain = makeChain(world, false);
+    // The deepest first in the order of the slots: the whole chain is walked up at once.
+    cyorbe::World reversed;
+    std::vector<cyorbe::EntityId> up;
+    for (uint32_t i = 0u; i < kDeep; ++i) {
+        up.push_back(reversed.createEntity());
+        reversed.add<cyorbe::LocalTransform>(up.back());
+    }
+    for (uint32_t i = kDeep - 1u; i > 0u; --i) {
+        reversed.addRelation<cyorbe::ChildOf>(up[i - 1u], up[i]); // up[i] is the root so far, and has no parent
+    }
+    for (cyorbe::World* w : {&world, &reversed}) {
+        w->propagateTransforms();
+    }
+    CHECK(world.hierarchy().depthOf(chain.back()) == kDeep - 1u && world.hierarchy().depthOf(chain.front()) == 0u);
+    CHECK(reversed.hierarchy().depthOf(up.front()) == kDeep - 1u && reversed.hierarchy().depthOf(up.back()) == 0u);
+}
+
+void testDeepPrefabIsInstantiated() {
+    cyorbe::World world;
+    const auto chain = makeChain(world, true);
+    world.add<Bar>(chain.back(), 5);
+    const auto instance = world.instantiatePrefab(chain.front());
+    CHECK(world.entityCount() == 2u * kDeep);
+    auto e = instance;
+    uint32_t depth = 1u;
+    while (!world.childrenOf(e).empty()) {
+        e = world.childrenOf(e).front();
+        ++depth;
+    }
+    CHECK(depth == kDeep && world.prefabOf(e) == chain.back() && world.get<Bar>(e) != nullptr);
+}
+
+// B17: the order did not change: the children first, in their order, then the parent; and the
+// instances of a prefab tree are created from the top, each before its children.
+void testHierarchyOrder() {
+    cyorbe::World world;
+    std::vector<cyorbe::EntityId> e;
+    for (int i = 0; i < 7; ++i) {
+        e.push_back(world.createPrefab());
+        world.add<Bar>(e.back(), i);
+    }
+    // 0 (1 (3 4) 2 (5 6))
+    for (int i = 1; i < 7; ++i) {
+        world.addRelation<cyorbe::ChildOf>(e[static_cast<size_t>(i)], e[static_cast<size_t>((i - 1) / 2)]);
+    }
+    std::string created, destroyed;
+    world.onAdd<Bar>([&](cyorbe::World& w, cyorbe::EntityId entity, const Bar&) {
+        created += std::to_string(w.get<Bar>(entity)->value);
+    });
+    world.onRemove<Bar>([&](cyorbe::World&, cyorbe::EntityId, const Bar& bar) { destroyed += std::to_string(bar.value); });
+    const auto instance = world.instantiatePrefab(e[0]);
+    CHECK(created == "0134256");
+    std::string children;
+    for (const auto child : world.childrenOf(instance)) {
+        children += std::to_string(world.get<Bar>(child)->value);
+    }
+    CHECK(children == "12");
+    CHECK(world.destroyEntity(instance));
+    CHECK(destroyed == "3415620");
+}
+
 // B10: two types under one name in one world stop the program with a message. Run one by one
 // (--expect-panic), each ends in the handler.
 void panicOnAdd() {
@@ -838,6 +930,10 @@ constexpr TestCase kCases[] = {
     {"A1-content", testContentIsSetAside},
     {"A1-type", testTypeIsForgotten},
     {"A1-system", testSystemIsRemoved},
+    {"B17-destroy", testDeepHierarchyIsDestroyed},
+    {"B17-depth", testDeepHierarchyIsMeasured},
+    {"B17-prefab", testDeepPrefabIsInstantiated},
+    {"B17-order", testHierarchyOrder},
 };
 
 constexpr TestCase kPanics[] = {

@@ -5,6 +5,7 @@
 #include "cyorbe/world/World.h"
 
 #include <algorithm>
+#include <vector>
 
 namespace cyorbe {
 
@@ -56,6 +57,37 @@ void PrefabManager::copyComponentFromPrefab(World& world, EntityId prefab, Entit
 
 EntityId PrefabManager::instantiate(World& world, EntityId prefab) {
     CYORBE_TRACE_SCOPE("CyOrbe.Prefab.Instantiate");
+    const EntityId root = instantiateOne(world, prefab);
+    if (!root.isValid()) {
+        return root;
+    }
+    // The children, each before its own and before the next one. They wait on a list, not on the call
+    // stack: a prefab may be deeper than the stack is long.
+    struct Waiting {
+        EntityId prefab;
+        EntityId parent; // an instance
+    };
+    std::vector<Waiting> waiting;
+    const auto pushChildren = [&](EntityId of, EntityId parent) {
+        const auto children = world.childrenOf(of);
+        for (size_t i = children.size(); i > 0u; --i) {
+            waiting.push_back(Waiting{children[i - 1u], parent});
+        }
+    };
+    pushChildren(prefab, root);
+    while (!waiting.empty()) {
+        const Waiting child = waiting.back();
+        waiting.pop_back();
+        const EntityId instance = instantiateOne(world, child.prefab);
+        if (instance.isValid()) {
+            world.addRelation<ChildOf>(instance, child.parent);
+            pushChildren(child.prefab, instance);
+        }
+    }
+    return root;
+}
+
+EntityId PrefabManager::instantiateOne(World& world, EntityId prefab) {
     if (!world.isAlive(prefab)) {
         return EntityId::null();
     }
@@ -81,18 +113,6 @@ EntityId PrefabManager::instantiate(World& world, EntityId prefab) {
     // 0 here (PersistentId's default), which the host (or the next save) replaces by a new one.
     if (world.hasRaw(prefab, kPersistentIdComponentId)) {
         world.addRaw(instance, kPersistentIdComponentId);
-    }
-
-    // Recursively instantiate prefab children
-    std::vector<EntityId> prefabChildren(world.childrenOf(prefab).begin(), world.childrenOf(prefab).end());
-    for (EntityId childPrefab : prefabChildren) {
-        if (!world.isAlive(childPrefab)) {
-            continue;
-        }
-        EntityId childInstance = instantiate(world, childPrefab);
-        if (childInstance.isValid()) {
-            world.addRelation<ChildOf>(childInstance, instance);
-        }
     }
 
     return instance;

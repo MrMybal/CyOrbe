@@ -24,14 +24,14 @@ struct PrefabOverridePatchDoc {
 };
 
 void collectSubtree(const World& world, EntityId root, std::unordered_set<uint32_t>& outIndices) {
-    if (!world.isAlive(root)) {
-        return;
-    }
-    if (!outIndices.insert(root.index()).second) {
-        return;
-    }
-    for (EntityId child : world.childrenOf(root)) {
-        collectSubtree(world, child, outIndices);
+    std::vector<EntityId> pending{root}; // not the call stack: a prefab may be deeper than it is long
+    while (!pending.empty()) {
+        const EntityId entity = pending.back();
+        pending.pop_back();
+        if (world.isAlive(entity) && outIndices.insert(entity.index()).second) {
+            const auto children = world.childrenOf(entity);
+            pending.insert(pending.end(), children.begin(), children.end());
+        }
     }
 }
 

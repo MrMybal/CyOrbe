@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstring>
 #include <limits>
+#include <vector>
 
 namespace cyorbe {
 
@@ -45,26 +46,23 @@ void Hierarchy::rebuild(const World& world) {
     depths_.assign(maxSlots, kUnvisited);
 
     // Collect all live entities that participate in transforms or ChildOf relations
-    auto computeDepth = [&](auto&& self, EntityId e) -> uint32_t {
-        if (!world.isAlive(e)) {
-            return 0u;
+    std::vector<uint32_t> path; // the slots from an entity up to the first one whose depth is known
+    auto computeDepth = [&](EntityId entity) -> uint32_t {
+        path.clear();
+        uint32_t depth = 0u; // of the last slot of the path
+        for (EntityId e = entity; e.isValid() && world.isAlive(e); e = world.parentOf(e)) {
+            const uint32_t known = depths_[e.index()];
+            if (known != kUnvisited) {
+                depth = known == kVisiting ? 0u : known + 1u; // kVisiting: a cycle, which addRelation refuses
+                break;
+            }
+            depths_[e.index()] = kVisiting;
+            path.push_back(e.index());
         }
-        const uint32_t idx = e.index();
-        if (idx >= depths_.size()) {
-            return 0u;
+        for (size_t i = path.size(); i > 0u; --i) {
+            depths_[path[i - 1u]] = depth++;
         }
-        if (depths_[idx] != kUnvisited) {
-            return depths_[idx] == kVisiting ? 0u : depths_[idx];
-        }
-        depths_[idx] = kVisiting; // Cycle guard
-
-        const EntityId parent = world.parentOf(e);
-        uint32_t d = 0u;
-        if (parent.isValid() && world.isAlive(parent)) {
-            d = self(self, parent) + 1u;
-        }
-        depths_[idx] = d;
-        return d;
+        return depths_[entity.index()];
     };
 
     for (uint32_t idx = 0u; idx < maxSlots; ++idx) {
@@ -77,7 +75,7 @@ void Hierarchy::rebuild(const World& world) {
             world.childrenOf(e).empty()) {
             continue;
         }
-        const uint32_t d = computeDepth(computeDepth, e);
+        const uint32_t d = computeDepth(e);
         if (d >= levels_.size()) {
             levels_.resize(static_cast<size_t>(d) + 1u);
             parents_.resize(static_cast<size_t>(d) + 1u);

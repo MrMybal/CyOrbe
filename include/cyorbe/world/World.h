@@ -406,6 +406,10 @@ private:
     /// Runs the OnRemove callbacks of a component that is about to go. False when they are running
     /// already: this is one of them, and the removal that called it goes on.
     bool notifyRemoval(EntityId entity, ComponentId compId);
+    /// The two halves of destroyEntity(). The first removes the relations to the entity and returns
+    /// the entities to destroy before it; the second removes the entity itself.
+    [[nodiscard]] std::vector<EntityId> detachDependents(EntityId entity);
+    bool finishDestroy(EntityId entity);
     /// Prefab bookkeeping and observers after a component or a tag was added or set. Returns where the
     /// data is once they ran, or nullptr when the entity no longer has it (always for a tag).
     void* notifyComponentMutation(EntityId entity, ComponentId compId, void* data, bool isAdd, bool isSet);
