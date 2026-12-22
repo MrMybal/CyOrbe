@@ -8,11 +8,15 @@
 #include "cyorbe/persistence/SectorStreamer.h"
 #include "cyorbe/persistence/WorldSerializer.h"
 
+#include <algorithm>
+#include <bit>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -59,6 +63,18 @@ struct cykive::TypeSchema<Title> {
     static constexpr std::string_view kTypeName = "test.Title";
     static constexpr SchemaVersion kVersion = 1;
     static void describe(auto& s) { s.template field<1>("text", &Title::text); }
+};
+
+struct ShieldTag {};
+struct Shield { // what ShieldTag became
+    int32_t strength{7};
+};
+
+template <>
+struct cykive::TypeSchema<Shield> {
+    static constexpr std::string_view kTypeName = "test.Shield";
+    static constexpr SchemaVersion kVersion = 1;
+    static void describe(auto& s) { s.template field<1>("strength", &Shield::strength); }
 };
 
 template <>
@@ -566,6 +582,68 @@ void testRollbackParentCycle() {
     CHECK(world.get<Life>(tracked)->points == 1 && world.parentOf(tracked) == outside);
 }
 
+// Saves with one registry and loads with another, in both formats.
+struct Document {
+    std::vector<uint8_t> binary;
+    std::string json;
+};
+Document saveBoth(const cyorbe::World& world, const cyorbe::PersistenceRegistry& registry) {
+    const cyorbe::WorldSerializer serializer(registry);
+    auto binary = serializer.saveBinary(world);
+    auto json = serializer.saveJson(world);
+    CHECK(binary.ok() && json.ok());
+    return Document{std::move(binary.value()), std::move(json.value())};
+}
+cyorbe::Status loadOne(const Document& document, bool binary, cyorbe::World& world,
+                       const cyorbe::PersistenceRegistry& registry, const cyorbe::WorldLoadOptions& options = {}) {
+    const cyorbe::WorldSerializer serializer(registry);
+    return binary ? serializer.loadBinary(document.binary, world, options) : serializer.loadJson(document.json, world, options);
+}
+
+// C1: a load that fails leaves nothing half loaded.
+void testFailedLoadLeavesNothing() {
+    const cyorbe::PersistenceRegistry registry = makeSaveRegistry();
+    cyorbe::World source;
+    for (int i = 0; i < 3; ++i) {
+        const auto e = source.createEntity();
+        source.add<Life>(e, i);
+        if (i == 2) {
+            source.add<Title>(e, Title{"the last one"});
+        }
+    }
+    const Document document = saveBoth(source, registry);
+    cyorbe::PersistenceRegistry broken = makeSaveRegistry();
+    cyorbe::ComponentCodec title = *broken.findById(cyorbe::componentIdOf<Title>());
+    title.decodeBinary = [](cyorbe::World&, cyorbe::EntityId, std::span<const uint8_t>, const cykive::ReadOptions&) {
+        return cyorbe::Status::error(cyorbe::StatusCode::InvalidState, "broken");
+    };
+    title.decodeJson = [](cyorbe::World&, cyorbe::EntityId, const cykive::JsonValue&, const cykive::JsonReadOptions&) {
+        return cyorbe::Status::error(cyorbe::StatusCode::InvalidState, "broken");
+    };
+    broken.registerCodec(std::move(title));
+
+    for (const bool binary : {true, false}) {
+        for (const bool clear : {true, false}) {
+            cyorbe::World world;
+            world.add<Life>(world.createEntity(), 50);
+            const uint64_t before = world.stateHash64();
+            cyorbe::WorldLoadOptions options{};
+            options.clearWorldBeforeLoad = clear;
+            CHECK(!loadOne(document, binary, world, broken, options).ok());
+            CHECK(clear ? world.entityCount() == 0u && world.currentTick() == 1u : world.stateHash64() == before);
+            CHECK(loadOne(document, binary, world, registry, options).ok());
+            CHECK(world.entityCount() == (clear ? 3u : 4u));
+        }
+    }
+    // An entry that is not an entity, after some that are.
+    for (const char* entry : {"5", "{\"persistentId\": \"x\"}", "{\"flags\": \"x\"}"}) {
+        cyorbe::World world;
+        const std::string text = std::string("{\"formatVersion\": 2, \"entities\": [{\"persistentId\": 1}, ") + entry + "]}";
+        CHECK(!cyorbe::WorldSerializer(registry).loadJson(text, world).ok());
+        CHECK(world.entityCount() == 0u);
+    }
+}
+
 struct OtherLife {
     int points{0};
 };
@@ -599,6 +677,7 @@ constexpr TestCase kCases[] = {
     {"B8-overrides", testCustomizedInstancesSurviveASave},
     {"B13-load", testLoadedParentCycle},
     {"B13-rollback", testRollbackParentCycle},
+    {"C1-failure", testFailedLoadLeavesNothing},
 };
 
 } // namespace

@@ -465,6 +465,11 @@ public:
         const WorldSaveOptions& opts = {},
         EntityRemapContext* remapCtx = nullptr) const;
 
+    /// loadBinary() and loadJson() leave nothing half loaded. A failure once the reading of the
+    /// entities has begun leaves the world empty with `clearWorldBeforeLoad`, without the entities of
+    /// the document otherwise (`remapCtx` may still name them). A failure before that (a document that
+    /// cannot be read) leaves the world as it was. To have the world back as it was in every case, set
+    /// its content aside with World::takeContent() first.
     [[nodiscard]] Status loadBinary(
         std::span<const uint8_t> bytes,
         World& world,

@@ -443,6 +443,38 @@ void loadOverrides(World& world, EntityId e, const std::vector<std::string>& nam
     world.prefabs().setOverriddenComponents(e, components);
 }
 
+// Takes back what a load had put in the world, unless it went to its end.
+class LoadInProgress {
+public:
+    LoadInProgress(World& world, const WorldLoadOptions& opts, const std::vector<EntityId>& created)
+        : world_(world), clearWorld_(opts.clearWorldBeforeLoad), created_(created) {}
+    LoadInProgress(const LoadInProgress&) = delete;
+    LoadInProgress& operator=(const LoadInProgress&) = delete;
+    ~LoadInProgress() {
+        if (done_) {
+            return;
+        }
+        if (clearWorld_) {
+            world_.clear();
+            return;
+        }
+        // Backwards: the slots are given again in the order they were.
+        for (size_t i = created_.size(); i > 0u; --i) {
+            (void)world_.destroyEntity(created_[i - 1u]);
+        }
+    }
+    [[nodiscard]] Status succeed() {
+        done_ = true;
+        return Status::success();
+    }
+
+private:
+    World& world_;
+    bool clearWorld_;
+    const std::vector<EntityId>& created_;
+    bool done_{false};
+};
+
 // Makes the relation, or reports it when its target is not there.
 void loadRelation(World& world, EntityId source, RelationId relation, uint64_t targetPersistentId,
                   const EntityRemapContext& remap, const WorldLoadOptions& opts) {
@@ -580,6 +612,7 @@ Status WorldSerializer::loadBinary(
 
     // Pass 1: create entities and register persistentId -> live EntityId bindings
     std::vector<EntityId> createdEntities;
+    LoadInProgress load(world, opts, createdEntities);
     createdEntities.reserve(doc.entities.size());
     for (const auto& rec : doc.entities) {
         EntityId e = world.createEntity(static_cast<EntityFlag>(rec.flags));
@@ -650,7 +683,7 @@ Status WorldSerializer::loadBinary(
         loadOverrides(world, createdEntities[i], overrides[i].components, *registry_);
     }
 
-    return Status::success();
+    return load.succeed();
 }
 
 // =============================================================================
@@ -810,6 +843,7 @@ Status WorldSerializer::loadJson(
     EntityRemapContext& remap = remapCtx != nullptr ? *remapCtx : localRemap;
 
     std::vector<EntityId> createdEntities;
+    LoadInProgress load(world, opts, createdEntities);
     createdEntities.reserve(entArr.size());
 
     // Pass 1: create entities
@@ -923,7 +957,7 @@ Status WorldSerializer::loadJson(
         loadOverrides(world, createdEntities[i], names, *registry_);
     }
 
-    return Status::success();
+    return load.succeed();
 }
 
 } // namespace cyorbe
