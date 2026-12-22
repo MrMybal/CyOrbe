@@ -79,6 +79,7 @@ bool WorkStealingJobSystem::popLocalOrSteal(uint32_t workerIdx, TaskItem& outTas
         if (!q.deque.empty()) {
             outTask = std::move(q.deque.back());
             q.deque.pop_back();
+            queuedTasks_.fetch_sub(1u, std::memory_order_relaxed);
             return true;
         }
     }
@@ -91,11 +92,24 @@ bool WorkStealingJobSystem::popLocalOrSteal(uint32_t workerIdx, TaskItem& outTas
         if (lock.owns_lock() && !q.deque.empty()) {
             outTask = std::move(q.deque.front());
             q.deque.pop_front();
+            queuedTasks_.fetch_sub(1u, std::memory_order_relaxed);
             return true;
         }
     }
 
     return false;
+}
+
+void WorkStealingJobSystem::run(TaskItem& task, uint32_t workerIdx) {
+    if (task.fn) {
+        CYORBE_TRACE_SCOPE("CyOrbe.Jobs.Task");
+        task.fn(workerIdx);
+    }
+    // The counter belongs to the caller of the batch, which may return as soon as it reads 0.
+    if (task.remaining != nullptr && task.remaining->fetch_sub(1u, std::memory_order_acq_rel) == 1u) {
+        { std::lock_guard<std::mutex> lock(wakeMutex_); } // between the caller's last look and its sleep
+        doneCv_.notify_all();
+    }
 }
 
 void WorkStealingJobSystem::workerLoop(uint32_t workerIdx) {
@@ -105,25 +119,18 @@ void WorkStealingJobSystem::workerLoop(uint32_t workerIdx) {
     while (true) {
         TaskItem task{};
         if (popLocalOrSteal(workerIdx, task)) {
-            if (task.fn) {
-                CYORBE_TRACE_SCOPE("CyOrbe.Jobs.Task");
-                task.fn(workerIdx);
-            }
-            if (task.remaining != nullptr) {
-                task.remaining->fetch_sub(1u, std::memory_order_release);
-            }
-            pendingTasks_.fetch_sub(1u, std::memory_order_release);
+            run(task, workerIdx);
             continue;
         }
 
         std::unique_lock<std::mutex> lock(wakeMutex_);
         wakeCv_.wait(lock, [this]() {
             return stop_.load(std::memory_order_acquire) ||
-                   pendingTasks_.load(std::memory_order_acquire) > 0u;
+                   queuedTasks_.load(std::memory_order_acquire) > 0u;
         });
 
         if (stop_.load(std::memory_order_acquire) &&
-            pendingTasks_.load(std::memory_order_acquire) == 0u) {
+            queuedTasks_.load(std::memory_order_acquire) == 0u) {
             break;
         }
     }
@@ -189,6 +196,7 @@ void WorkStealingJobSystem::executeBatch(std::span<const std::function<void(uint
     }
 
     remaining.store(validCount, std::memory_order_relaxed);
+    queuedTasks_.fetch_add(validCount, std::memory_order_release);
 
     // Distribute round-robin across worker queues for balanced immediate start
     uint32_t target = 0u;
@@ -203,26 +211,28 @@ void WorkStealingJobSystem::executeBatch(std::span<const std::function<void(uint
         q.deque.push_back(TaskItem{t, &remaining});
     }
 
-    {
-        std::lock_guard<std::mutex> lock(wakeMutex_);
-        pendingTasks_.fetch_add(validCount, std::memory_order_release);
-    }
+    { std::lock_guard<std::mutex> lock(wakeMutex_); } // between a worker's last look and its sleep
     wakeCv_.notify_all();
+    doneCv_.notify_all();
 
-    // Calling thread participates in execution until all tasks in this batch finish
+    // Calling thread participates in execution until all tasks in this batch finish. The last ones are
+    // most often about to: it looks a few times before it sleeps, which costs more than they take.
+    constexpr uint32_t kLooksBeforeSleep = 64u;
+    uint32_t looks = 0u;
     while (remaining.load(std::memory_order_acquire) > 0u) {
         TaskItem item{};
         if (popLocalOrSteal(callerWorker, item)) {
-            if (item.fn) {
-                CYORBE_TRACE_SCOPE("CyOrbe.Jobs.Task");
-                item.fn(callerWorker);
-            }
-            if (item.remaining != nullptr) {
-                item.remaining->fetch_sub(1u, std::memory_order_release);
-            }
-            pendingTasks_.fetch_sub(1u, std::memory_order_release);
-        } else {
+            run(item, callerWorker);
+            looks = 0u;
+        } else if (looks < kLooksBeforeSleep) {
+            ++looks;
             std::this_thread::yield();
+        } else {
+            std::unique_lock<std::mutex> lock(wakeMutex_);
+            doneCv_.wait(lock, [&]() {
+                return remaining.load(std::memory_order_acquire) == 0u ||
+                       queuedTasks_.load(std::memory_order_acquire) > 0u;
+            });
         }
     }
 }

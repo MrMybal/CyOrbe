@@ -5,14 +5,25 @@
 #include "ExpectPanic.h"
 #include "cyorbe/CyOrbe.h"
 
+#include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
+#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
+
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#endif
 
 // tests/WorldSafetySameName.cpp
 void addOtherData(cyorbe::World& world, cyorbe::EntityId entity);
@@ -622,6 +633,53 @@ void testStateHashOfTheTraits() {
     CHECK(hashOf("a", 1) == hashOf("a", 2));
 }
 
+// The time the threads of this process have spent running, in milliseconds.
+double processorMs() {
+#if defined(_WIN32)
+    FILETIME created{}, exited{}, kernel{}, user{};
+    GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user);
+    const auto ticks = [](const FILETIME& t) { return (uint64_t{t.dwHighDateTime} << 32u) | t.dwLowDateTime; };
+    return static_cast<double>(ticks(kernel) + ticks(user)) / 10000.0;
+#else
+    return 1000.0 * static_cast<double>(std::clock()) / CLOCKS_PER_SEC;
+#endif
+}
+
+// O1: with fewer tasks than threads, the others (and the caller) sleep.
+void testIdleWorkersSleep() {
+    cyorbe::WorkStealingJobSystem jobs(8u);
+    const auto sleep = [](uint32_t) { std::this_thread::sleep_for(std::chrono::milliseconds(300)); };
+    const std::vector<std::function<void(uint32_t)>> tasks{sleep, sleep};
+    const double before = processorMs();
+    jobs.executeBatch(tasks);
+    const double spent = processorMs() - before;
+    std::printf("(%.0f ms of processor) ", spent);
+    CHECK(spent < 100.0); // it was the time of five threads or so
+}
+
+// O1: nobody sleeps through a task or the end of a batch: small ones, one after the other, and batches
+// started from the tasks of others.
+void testBatchesAlwaysEnd() {
+    cyorbe::WorkStealingJobSystem jobs(4u);
+    std::atomic<uint32_t> done{0u};
+    for (uint32_t round = 0u; round < 3000u; ++round) {
+        jobs.parallelFor(1u + round % 7u, 1u, [&](uint32_t begin, uint32_t end, uint32_t) {
+            if (round % 5u == 0u) {
+                jobs.parallelFor(3u, 1u, [&](uint32_t b, uint32_t e, uint32_t) { done += e - b; });
+            }
+            if (round % 500u == 0u) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(1)); // long enough for the others to sleep
+            }
+            done += end - begin;
+        });
+    }
+    uint32_t expected = 0u;
+    for (uint32_t round = 0u; round < 3000u; ++round) {
+        expected += (1u + round % 7u) * (round % 5u == 0u ? 4u : 1u);
+    }
+    CHECK(done.load() == expected);
+}
+
 // B10: two types under one name in one world stop the program with a message. Run one by one
 // (--expect-panic), each ends in the handler.
 void panicOnAdd() {
@@ -672,6 +730,8 @@ constexpr TestCase kCases[] = {
     {"B13-cycle", testParentCyclesAreRefused},
     {"B14-padding", testStateHashIgnoresPadding},
     {"B14-traits", testStateHashOfTheTraits},
+    {"O1-idle", testIdleWorkersSleep},
+    {"O1-batches", testBatchesAlwaysEnd},
 };
 
 constexpr TestCase kPanics[] = {

@@ -84,10 +84,15 @@ private:
     std::vector<std::unique_ptr<WorkerQueue>> queues_;
     std::vector<std::thread> threads_;
 
+    void run(TaskItem& task, uint32_t workerIdx);
+
     std::mutex wakeMutex_;
-    std::condition_variable wakeCv_;
+    std::condition_variable wakeCv_; ///< Workers without a task: one was queued.
+    std::condition_variable doneCv_; ///< Callers at the end of a batch: it is over, or a task was queued.
     std::atomic<bool> stop_{false};
-    std::atomic<uint64_t> pendingTasks_{0};
+    /// Tasks in the queues, not those that run: a thread has nothing to do while others finish theirs.
+    /// Counted before they are queued, so never below what is there.
+    std::atomic<uint64_t> queuedTasks_{0};
 };
 
 } // namespace cyorbe
