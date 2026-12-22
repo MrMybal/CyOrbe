@@ -430,6 +430,11 @@ if(CYORBE_BUILD_TESTS)
     cyorbe_apply_compile_options(CyOrbeShutdownAllocationTests)
     add_test(NAME CyOrbe.ShutdownAllocationRegression COMMAND CyOrbeShutdownAllocationTests)
 
+    add_executable(CyOrbeWorldSafetyTests tests/WorldSafetyRegression.cpp)
+    target_link_libraries(CyOrbeWorldSafetyTests PRIVATE CyOrbe::Core)
+    cyorbe_apply_compile_options(CyOrbeWorldSafetyTests)
+    add_test(NAME CyOrbe.WorldSafetyRegression COMMAND CyOrbeWorldSafetyTests)
+
     # A tag has no column: With<Tag> runs (the control), Read<Tag> and Write<Tag> must not compile.
     # The two refused variants are left out of the build; their tests build them and pass only
     # when the build stops on the static_assert of cyorbe/query/Query.h (its message, not any error).
@@ -540,7 +545,7 @@ endif()
 foreach(_cyorbe_exe IN ITEMS
         CyOrbeTracingTests CyOrbeExampleTrace
         CyOrbeContractsTests CyOrbeArchetypeQueryTests CyOrbeRelationsPrefabTests
-        CyOrbeSchedulerDeterminismTests CyOrbeCySkalyrLinkTests CyOrbeShutdownAllocationTests CyOrbeTagColumnAccessTests CyOrbeCAbiTests CyOrbeCyKivePersistenceTests
+        CyOrbeSchedulerDeterminismTests CyOrbeCySkalyrLinkTests CyOrbeShutdownAllocationTests CyOrbeWorldSafetyTests CyOrbeTagColumnAccessTests CyOrbeCAbiTests CyOrbeCyKivePersistenceTests
         CyOrbeFormatVersionTests CyOrbeFormatBytesTests
         CyOrbeMeasurements CyOrbeExampleBasic CyOrbeExampleScheduler CyOrbeExamplePrefabs CyOrbeExampleCAbi)
     if(TARGET ${_cyorbe_exe})

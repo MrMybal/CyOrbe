@@ -70,6 +70,9 @@ public:
     // -------------------------------------------------------------------------
     // Typed component & tag access
     // -------------------------------------------------------------------------
+    /// Constructs a T from `args` on the entity (assigns it when the entity already has one) and returns
+    /// it. The value is built before the entity moves to its new archetype: an argument may refer to a
+    /// component of the world, of this entity included.
     template <typename T, typename... Args>
     auto add(EntityId entity, Args&&... args)
         -> std::conditional_t<std::is_empty_v<std::remove_cvref_t<T>>, void, std::remove_cvref_t<T>&> {
@@ -80,22 +83,12 @@ public:
             addTagRaw(entity, info.id);
             return;
         } else {
-            void* slot = prepareAddSlot(entity, info);
-            if (slot == nullptr) {
-                // A dead or invalid entity: the value goes to a slot of this world, discarded with it
-                // (never a function-local static, which would hold its allocations until exit).
-                return discardSlot<CleanT>();
-            }
-            const bool isNew = !wasAlreadyPresent_;
-            CleanT* ptr = nullptr;
-            if (wasAlreadyPresent_) {
-                ptr = static_cast<CleanT*>(slot);
-                *ptr = CleanT(std::forward<Args>(args)...);
+            if constexpr (sizeof...(Args) == 0u) {
+                return emplaceComponent<CleanT>(entity, info);
             } else {
-                ptr = std::construct_at(static_cast<CleanT*>(slot), std::forward<Args>(args)...);
+                CleanT value(std::forward<Args>(args)...);
+                return emplaceComponent<CleanT>(entity, info, std::move(value));
             }
-            notifyComponentMutation(entity, info.id, ptr, isNew, true);
-            return *ptr;
         }
     }
 
@@ -313,7 +306,29 @@ private:
     void moveEntityBetweenArchetypes(EntityId entity, EntityLocation srcLoc, Archetype* dstArch,
                                      uint32_t& outDstChunk, uint32_t& outDstRow);
 
+    /// Moves the entity to the archetype that has the component and returns the slot: not constructed
+    /// when the component is new (wasAlreadyPresent_ false). Every pointer into the chunks of the old
+    /// archetype is stale from here on, those of the caller included: values are read before.
     void* prepareAddSlot(EntityId entity, const TypeInfo& info);
+    /// `value`: nothing (a value-initialized T) or one rvalue T that is not in a chunk.
+    template <typename CleanT, typename... Value>
+    CleanT& emplaceComponent(EntityId entity, const TypeInfo& info, Value&&... value) {
+        void* slot = prepareAddSlot(entity, info);
+        if (slot == nullptr) {
+            // A dead or invalid entity: the value goes to a slot of this world, discarded with it
+            // (never a function-local static, which would hold its allocations until exit).
+            return discardSlot<CleanT>();
+        }
+        const bool isNew = !wasAlreadyPresent_;
+        CleanT* ptr = static_cast<CleanT*>(slot);
+        if (isNew) {
+            ptr = std::construct_at(ptr, std::forward<Value>(value)...);
+        } else {
+            *ptr = CleanT(std::forward<Value>(value)...);
+        }
+        notifyComponentMutation(entity, info.id, ptr, isNew, true);
+        return *ptr;
+    }
     void notifyComponentMutation(EntityId entity, ComponentId compId, void* data, bool isAdd, bool isSet);
 
     EntityPool entities_;

@@ -3,9 +3,55 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cstddef>
 #include <cstring>
+#include <new>
 
 namespace cyorbe {
+
+namespace {
+
+// A copy of a component value, held outside the chunks while an entity moves between archetypes.
+// The value given to addRaw may be in a chunk of this world (another component of the entity, the
+// row that fills its hole, the slot itself): read after the move, it was the value of a neighbour.
+class DetachedValue {
+public:
+    DetachedValue(const TypeInfo& info, const void* source) : info_(info) {
+        if (info.size > sizeof(inline_) || info.alignment > kInlineAlignment) {
+            heap_ = ::operator new(info.size, heapAlignment());
+        }
+        info_.copyConstructAt(data(), source);
+    }
+    ~DetachedValue() {
+        if (!moved_) {
+            info_.destroyAt(data());
+        }
+        if (heap_ != nullptr) {
+            ::operator delete(heap_, heapAlignment());
+        }
+    }
+    DetachedValue(const DetachedValue&) = delete;
+    DetachedValue& operator=(const DetachedValue&) = delete;
+
+    void relocateTo(void* slot) noexcept {
+        info_.relocateAt(slot, data());
+        moved_ = true;
+    }
+
+private:
+    static constexpr size_t kInlineAlignment = 64u;
+    [[nodiscard]] std::align_val_t heapAlignment() const noexcept {
+        return std::align_val_t{std::max<size_t>(info_.alignment, alignof(std::max_align_t))};
+    }
+    [[nodiscard]] void* data() noexcept { return heap_ != nullptr ? heap_ : static_cast<void*>(inline_); }
+
+    const TypeInfo& info_;
+    void* heap_{nullptr};
+    bool moved_{false};
+    alignas(kInlineAlignment) std::byte inline_[256];
+};
+
+} // namespace
 
 World::World() {
     registry_.registerComponent<PrefabTag>("cyorbe.PrefabTag");
@@ -312,25 +358,26 @@ void* World::addRaw(EntityId entity, ComponentId compId, const void* initialData
         return nullptr;
     }
 
-    void* slot = prepareAddSlot(entity, *info);
-    if (slot == nullptr) {
-        return nullptr;
-    }
-
-    const bool isNew = !wasAlreadyPresent_;
-    if (wasAlreadyPresent_) {
-        if (initialData != nullptr) {
-            if (info->isTriviallyCopyable) {
-                std::memcpy(slot, initialData, info->size);
-            } else {
-                info->destroyAt(slot);
-                info->copyConstructAt(slot, initialData);
-            }
+    void* slot = nullptr;
+    bool isNew = false;
+    if (initialData != nullptr) {
+        DetachedValue value(*info, initialData); // read before the entity moves
+        slot = prepareAddSlot(entity, *info);
+        if (slot == nullptr) {
+            return nullptr;
         }
+        isNew = !wasAlreadyPresent_;
+        if (!isNew) {
+            info->destroyAt(slot);
+        }
+        value.relocateTo(slot);
     } else {
-        if (initialData != nullptr) {
-            info->copyConstructAt(slot, initialData);
-        } else {
+        slot = prepareAddSlot(entity, *info);
+        if (slot == nullptr) {
+            return nullptr;
+        }
+        isNew = !wasAlreadyPresent_;
+        if (isNew) {
             info->constructDefaultAt(slot);
         }
     }

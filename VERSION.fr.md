@@ -11,7 +11,9 @@ Construite et validée contre le dernier commit de chaque dépendance : **CySokl
 **Octets qui changent** avec CyKive 0.6.0 : le correctif de prefab et les paquets de réplication (autre en-tête de delta ; les surcharges portent des valeurs absolues, une instance garde donc sa valeur sur un prefab qui a changé depuis). Les correctifs enregistrés par CyOrbe 0.2 à 0.4 se lisent toujours. Les documents de monde, leur JSON et les prefabs gardent les octets de `tests/data/format-v2`, qui n'a pas été réenregistré ; les trois références codées en delta sont maintenant dans `tests/data/format-0.5`.
 
 ### Changements
+
 - **Scripts de construction : les paquets liés sont ceux qui viennent d'être construits.** CMake garde le dossier de chaque paquet dans le cache d'un dossier de construction et y regarde d'abord : `build/release`, configuré une fois avec le préfixe de `../CySokl`, liait CySokl 0.4.0 sous les en-têtes de la 0.5.0. `scripts/build.py` et `scripts/validate.py` oublient ces entrées à chaque configuration.
+- **B1. `World::add` lit ses arguments avant de déplacer l'entité** (`World.h`, `World.cpp`). `world.add<Health>(a, world.get<Bar>(a)->value)` donnait à `a` la valeur d'une autre entité : l'entité quittait sa rangée, que la dernière du bloc reprenait, et l'argument n'était lu qu'ensuite. Le composant est maintenant construit d'abord, puis déplacé dans sa case. `addRaw` (tampons de commandes, prefabs, ABI C) copie aussi sa valeur initiale avant le déplacement, et accepte l'adresse du composant qu'il remplace. Les pointeurs et références vers les blocs restent périmés après `add` : seuls les arguments de l'appel sont protégés.
 
 ## 0.4.0 — huit défauts trouvés par Cyngine ; CySokl 0.4.0, CySkalyr 0.12.1
 

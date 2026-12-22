@@ -11,7 +11,9 @@ Built and validated against the latest commit of each dependency: **CySokl 0.5.0
 **Bytes that change** with CyKive 0.6.0: the prefab override patch and the replication packets (another delta header; the overrides hold absolute values, so an instance keeps its value on a prefab that changed since). Patches saved by CyOrbe 0.2 to 0.4 are still read. World documents, their JSON and prefab assets keep the bytes of `tests/data/format-v2`, which was not re-recorded; the three delta-coded references are now in `tests/data/format-0.5`.
 
 ### Changes
+
 - **Build scripts: the packages just built are the ones linked.** CMake keeps the directory of each package in the cache of a build directory and looks there first: `build/release`, configured once with the prefix of `../CySokl`, linked CySokl 0.4.0 under the headers of 0.5.0. `scripts/build.py` and `scripts/validate.py` forget these entries at every configuration.
+- **B1. `World::add` reads its arguments before it moves the entity** (`World.h`, `World.cpp`). `world.add<Health>(a, world.get<Bar>(a)->value)` gave `a` the value of another entity: the entity left its row, which the last one of the chunk took, and the argument was read afterwards. The component is now built first, then moved into its slot. `addRaw` (command buffers, prefabs, C ABI) copies its initial value before the move too, and accepts the address of the component it replaces. Pointers and references into the chunks are still invalidated by `add`: only the arguments of the call are safe.
 
 ## 0.4.0 — eight defects found by Cyngine; CySokl 0.4.0, CySkalyr 0.12.1
 
