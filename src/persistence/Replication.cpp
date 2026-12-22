@@ -53,11 +53,14 @@ Expected<std::vector<uint8_t>> NetworkReplicator::buildDeltaSnapshot(
         return buildWholeWorld(world, baseline, serverTick);
     }
 
-    // Collect canonical ordered list of replicated data codecs
+    // Collect canonical ordered list of replicated data codecs, and of replicated tags
     std::vector<const ComponentCodec*> repCodecs;
+    std::vector<const ComponentCodec*> repTags;
     for (const ComponentCodec* codec : registry_->orderedCodecs()) {
         if (codec->replicated && !codec->isTag && codec->writeBitDelta && codec->equals) {
             repCodecs.push_back(codec);
+        } else if (codec->replicated && codec->isTag) {
+            repTags.push_back(codec);
         }
     }
 
@@ -103,6 +106,7 @@ Expected<std::vector<uint8_t>> NetworkReplicator::buildDeltaSnapshot(
         EntityId entity;
         bool isSpawn;
         std::vector<uint8_t> dirtyMask; // per repCodecs[i]: 0 = unchanged, 1 = updated, 2 = removed
+        std::vector<uint8_t> tags;      // per repTags[i]: 1 when the entity has it
     };
     std::vector<DirtyEntityUpdate> updates;
 
@@ -142,6 +146,12 @@ Expected<std::vector<uint8_t>> NetworkReplicator::buildDeltaSnapshot(
             }
         }
 
+        upd.tags.reserve(repTags.size());
+        for (const ComponentCodec* codec : repTags) {
+            upd.tags.push_back(world.hasRaw(le.entity, codec->componentId) ? uint8_t{1} : uint8_t{0});
+        }
+        anyChange = anyChange || upd.tags != baseIt->second.tags; // a spawn is a change already
+
         if (anyChange) {
             updates.push_back(std::move(upd));
         }
@@ -152,7 +162,7 @@ Expected<std::vector<uint8_t>> NetworkReplicator::buildDeltaSnapshot(
     if (auto st = writer.writeBits(kReplicationPacketMagic, 32u); !st) {
         return Status::error(StatusCode::InternalError, st.toString());
     }
-    if (auto st = writer.writeBits(kReplicationProtocolVersion, 16u); !st) {
+    if (auto st = writer.writeBits(repTags.empty() ? kReplicationProtocolVersion : kReplicationTagsProtocolVersion, 16u); !st) {
         return Status::error(StatusCode::InternalError, st.toString());
     }
     if (auto st = writer.writeBits(serverTick, 64u); !st) {
@@ -184,7 +194,12 @@ Expected<std::vector<uint8_t>> NetworkReplicator::buildDeltaSnapshot(
             }
         }
 
+        for (const uint8_t tag : upd.tags) {
+            writer.writeBit(tag != 0u);
+        }
+
         auto& baseSnap = baseline.entities[upd.netId];
+        baseSnap.tags = upd.tags;
 
         for (size_t c = 0u; c < repCodecs.size(); ++c) {
             const uint8_t state = upd.dirtyMask[c];
@@ -566,7 +581,6 @@ Status NetworkReplicator::applyDeltaSnapshot(
 
     // The same codecs as the side that built the packet.
     const bool whole = scope_ == ReplicationScope::WholeWorld;
-    const uint16_t spokenVersion = whole ? kReplicationWholeWorldProtocolVersion : kReplicationProtocolVersion;
     std::vector<const ComponentCodec*> repCodecs;
     std::vector<const ComponentCodec*> tagCodecs;
     for (const ComponentCodec* codec : registry_->orderedCodecs()) {
@@ -576,10 +590,15 @@ Status NetworkReplicator::applyDeltaSnapshot(
             } else if (codec->componentId != kPersistentIdComponentId && codec->writeBitDelta && codec->equals) {
                 repCodecs.push_back(codec);
             }
-        } else if (codec->replicated && !codec->isTag && codec->applyBitDelta) {
+        } else if (codec->replicated && codec->isTag) {
+            tagCodecs.push_back(codec);
+        } else if (codec->replicated && codec->applyBitDelta) {
             repCodecs.push_back(codec);
         }
     }
+    const uint16_t spokenVersion = whole               ? kReplicationWholeWorldProtocolVersion
+                                   : tagCodecs.empty() ? kReplicationProtocolVersion
+                                                       : kReplicationTagsProtocolVersion;
 
     // The relations of the packet are set once every entity of the packet exists: an entity may point
     // at one that comes after it.
@@ -606,7 +625,7 @@ Status NetworkReplicator::applyDeltaSnapshot(
                              "Unsupported CyOrbe replication protocol version " + std::to_string(protocolVersion) +
                                  ": this replicator speaks version " + std::to_string(spokenVersion) +
                                  " only. Server and clients must run the same CyOrbe protocol version, with the "
-                                 "same replication scope.");
+                                 "same replication scope and the same registered types.");
     }
 
     uint64_t serverTick = 0ULL;
@@ -700,6 +719,8 @@ Status NetworkReplicator::applyDeltaSnapshot(
                 }
                 pendingRelations.push_back(std::move(pending));
             }
+        } else if (Status st = readTags(reader, clientWorld, localEnt, tagCodecs); !st) {
+            return st;
         }
 
         for (size_t c = 0u; c < repCodecs.size(); ++c) {

@@ -894,6 +894,55 @@ void testCodecIsForgotten() {
     CHECK(registry.findByName("test.Life") != nullptr && registry.orderedCodecs().size() == count);
 }
 
+// B15: a tag registered as replicated is replicated.
+void testReplicatedTags() {
+    cyorbe::PersistenceRegistry registry;
+    registry.registerComponent<Life>({}, {}, true);
+    registry.registerTag<Stunned>("test.Stunned", true);
+    registry.registerTag<ShieldTag>("test.ShieldTag"); // not replicated
+    const cyorbe::NetworkReplicator replicator(registry);
+    cyorbe::World server, replica;
+    cyorbe::ReplicationBaseline baseline;
+    cyorbe::ReplicationClientState client;
+    const auto spawnReplicated = [&](uint64_t id) {
+        const auto e = server.createEntity();
+        server.add<cyorbe::ReplicatedTag>(e);
+        server.add<cyorbe::NetworkId>(e, id);
+        server.add<Life>(e, static_cast<int32_t>(id));
+        return e;
+    };
+    uint64_t tick = 0;
+    const auto send = [&] {
+        const auto packet = replicator.buildDeltaSnapshot(server, baseline, ++tick);
+        CHECK(packet.ok() && replicator.applyDeltaSnapshot(replica, packet.value(), client).ok());
+        return packet.value().size();
+    };
+    const auto has = [&](uint64_t id) { return replica.has<Stunned>(client.netToLocal.at(id)); };
+    const auto a = spawnReplicated(1u), b = spawnReplicated(2u);
+    server.add<Stunned>(a);
+    server.add<ShieldTag>(a);
+    send();
+    CHECK(has(1u) && !has(2u) && !replica.has<ShieldTag>(client.netToLocal.at(1u)));
+    server.add<Stunned>(b); // the tag alone changes
+    server.remove<Stunned>(a);
+    const size_t changed = send();
+    CHECK(!has(1u) && has(2u));
+    CHECK(send() < changed); // nothing new: a header
+    server.set<Life>(b, Life{20});
+    send();
+    CHECK(has(2u) && replica.get<Life>(client.netToLocal.at(2u))->points == 20);
+
+    // A side that does not replicate the tag does not misread the packet.
+    cyorbe::PersistenceRegistry other;
+    other.registerComponent<Life>({}, {}, true);
+    cyorbe::ReplicationBaseline fresh;
+    cyorbe::ReplicationClientState state;
+    cyorbe::World world;
+    const auto packet = replicator.buildDeltaSnapshot(server, fresh, 1u);
+    CHECK(cyorbe::NetworkReplicator(other).applyDeltaSnapshot(world, packet.value(), state).code == cyorbe::StatusCode::Unsupported);
+    CHECK(world.entityCount() == 0u);
+}
+
 struct OtherLife {
     int points{0};
 };
@@ -934,6 +983,7 @@ constexpr TestCase kCases[] = {
     {"A1-whole", testWholeWorldReplica},
     {"A1-prefabs", testWholeWorldReplicaOfPrefabs},
     {"A1-codec", testCodecIsForgotten},
+    {"B15-tags", testReplicatedTags},
 };
 
 } // namespace

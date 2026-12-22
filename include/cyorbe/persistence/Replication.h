@@ -63,10 +63,15 @@ inline constexpr uint32_t kReplicationPacketMagic = 0x42524F43u;
 /// other version, and the header-less packets of CyOrbe 0.1, are refused (StatusCode::Unsupported).
 inline constexpr uint16_t kReplicationProtocolVersion = 2u;
 
+/// The version written instead when at least one tag is registered as replicated: one bit per replicated
+/// tag follows the two bits per component of each entity. A registry without such a tag writes and reads
+/// version 2 as before, and either side refuses the version of the other.
+inline constexpr uint16_t kReplicationTagsProtocolVersion = 4u;
+
 /// What a replicator carries.
 enum class ReplicationScope : uint8_t {
-    /// The entities that carry ReplicatedTag, named by their NetworkId, with the components registered
-    /// as replicated. The replica is a view of the world: its entities carry ReplicatedTag and
+    /// The entities that carry ReplicatedTag, named by their NetworkId, with the components and the tags
+    /// registered as replicated. The replica is a view of the world: its entities carry ReplicatedTag and
     /// NetworkId, and no relations.
     Tagged,
     /// What a save carries, as deltas: every entity that has a PersistentId, named by it, with every
@@ -92,12 +97,12 @@ inline constexpr uint16_t kReplicationWholeWorldProtocolVersion = 3u;
 struct ReplicationBaseline {
     struct EntitySnapshot {
         std::unordered_map<ComponentId, std::shared_ptr<void>> components;
+        // One byte per tag the scope carries, in the order of the codecs.
+        std::vector<uint8_t> tags;
         // The WholeWorld scope, which does not use `components`. The values as (index of the codec
-        // among the data codecs of the registry, value), by index; one byte per registered tag, in the
-        // order of the codecs; the relations as (relation, PersistentId of the target), sorted; the
+        // among the data codecs of the registry, value), by index; the relations as (relation, PersistentId of the target), sorted; the
         // pass that last saw the entity alive.
         std::vector<std::pair<uint16_t, std::shared_ptr<void>>> values;
-        std::vector<uint8_t> tags;
         std::vector<std::pair<RelationId, uint64_t>> relations;
         uint64_t seenPass{0};
     };
