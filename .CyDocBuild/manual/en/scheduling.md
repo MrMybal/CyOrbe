@@ -31,6 +31,18 @@ Within a phase, disjoint accesses can run in the same parallel stage. Read/write
 
 The phase order is `PreUpdate`, `FixedPhysics`, `Update`, `TransformPropagate`, `PostUpdate`, then `RenderExtract`. Place transform propagation after the systems that modify local transforms. Fixed-step timing and repeated physics updates remain application responsibilities.
 
+## Reactive systems {#reactive}
+
+A system that only handles what changed passes `ctx.lastRunTick` to its query:
+
+```cpp
+ctx.world.query<cyorbe::Read<cyorbe::WorldTransform>, cyorbe::Changed<cyorbe::WorldTransform>>()
+    .sinceTick(ctx.lastRunTick)
+    .each([](const cyorbe::WorldTransform& t) { /* upload */ });
+```
+
+It receives every write made since its previous run, once: by another stage or phase, by a deferred command, by an observer, or by the host between two runs. The world tick advances at the start of `Scheduler::run` and after each stage; it does not count frames. After `World::clear()` or a load, `lastRunTick` starts again from 0.
+
 ## Deferred structural commands {#commands}
 
 Use a worker's `ThreadCommandBuffer` to record entity creation/destruction, component changes and relation changes during parallel work. `CommandBufferSet::playback(world)` applies queued commands at synchronization points. A `DeferredEntity` identifies a queued creation until playback resolves it.

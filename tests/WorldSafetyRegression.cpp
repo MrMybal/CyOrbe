@@ -227,6 +227,100 @@ void testDeferredAndRemoveCallbacksFollowTheComponent() {
     CHECK(world.get<Bar>(e[1])->value == 1 && world.get<Bar>(e[2])->value == 2);
 }
 
+// B3: a system that reads Changed<T> since its last run sees every write once, wherever the write
+// comes from: a later phase, a deferred command, an observer, the host between two runs.
+void testReactiveSystemSeesEveryChangeOnce() {
+    for (const uint32_t workers : {1u, 4u}) {
+        cyorbe::World world;
+        const auto e = world.createEntity();
+        world.add<Bar>(e, 0);
+        cyorbe::WorkStealingJobSystem jobs(workers);
+        cyorbe::Scheduler scheduler;
+        int frame = 0;
+        std::vector<int> seen; // the value of Bar at each run that saw a change
+        std::vector<int> ownWrites;
+        scheduler.addSystem("Reader", cyorbe::Phase::Update).read<Bar>().run([&](cyorbe::SystemContext& ctx) {
+            ctx.world.query<cyorbe::Read<Bar>, cyorbe::Changed<Bar>>().sinceTick(ctx.lastRunTick).each([&](const Bar& bar) {
+                seen.push_back(bar.value);
+            });
+        });
+        scheduler.addSystem("SelfWriter", cyorbe::Phase::Update).write<Extra>().run([&](cyorbe::SystemContext& ctx) {
+            ctx.world.query<cyorbe::Write<Extra>, cyorbe::Changed<Extra>>().sinceTick(ctx.lastRunTick).each([&](Extra& extra) {
+                ++extra.value;
+                ownWrites.push_back(frame);
+            });
+        });
+        scheduler.addSystem("LaterPhase", cyorbe::Phase::PostUpdate).write<Bar>().run([&](cyorbe::SystemContext& ctx) {
+            if (frame == 3) {
+                ctx.world.getMut<Bar>(e)->value = 3;
+            } else if (frame == 5) {
+                ctx.cmd().setComponent<Bar>(cyorbe::CommandSortKey{ctx.systemOrderId, 0u, 0u, 0u}, e, Bar{5});
+            }
+        });
+        const auto step = [&] {
+            ++frame;
+            scheduler.run(world, jobs, 0.0);
+        };
+        step(); // 1: sees the initial value
+        step();
+        CHECK(seen == std::vector<int>{0});
+        step(); // 3: written after the reader
+        step(); // 4: seen
+        step(); // 5: written by a command played back after the reader
+        CHECK((seen == std::vector<int>{0, 3}));
+        step(); // 6: seen
+        CHECK((seen == std::vector<int>{0, 3, 5}));
+        world.getMut<Bar>(e)->value = 7; // the host, between two runs
+        step(); // 7
+        step(); // 8
+        CHECK((seen == std::vector<int>{0, 3, 5, 7}));
+        world.add<Extra>(e, 0); // also changes the archetype
+        step(); // 9: SelfWriter sees the new component, then not its own write
+        step(); // 10
+        step(); // 11
+        CHECK((ownWrites == std::vector<int>{9}));
+    }
+}
+
+// B3: the marks of the systems are ticks of one content. After a clear, or a load that puts the tick
+// of the save back, a mark from before is ahead of everything that is written.
+void testReactiveSystemSeesAReplacedContent() {
+    cyorbe::World world;
+    cyorbe::InlineJobSystem jobs;
+    cyorbe::Scheduler scheduler;
+    int seen = 0;
+    scheduler.addSystem("Reader", cyorbe::Phase::Update).read<Bar>().run([&](cyorbe::SystemContext& ctx) {
+        ctx.world.query<cyorbe::Read<Bar>, cyorbe::Changed<Bar>>().sinceTick(ctx.lastRunTick).each([&](const Bar&) { ++seen; });
+    });
+    world.add<Bar>(world.createEntity(), 1);
+    for (int i = 0; i < 50; ++i) {
+        scheduler.run(world, jobs, 0.0);
+    }
+    CHECK(seen == 1);
+
+    seen = 0;
+    world.clear();
+    const auto e = world.createEntity();
+    world.add<Bar>(e, 2);
+    scheduler.run(world, jobs, 0.0);
+    CHECK(seen == 1);
+    scheduler.run(world, jobs, 0.0);
+    CHECK(seen == 1);
+
+    seen = 0;
+    world.setCurrentTick(1u); // the tick of an earlier state
+    world.getMut<Bar>(e)->value = 3;
+    scheduler.run(world, jobs, 0.0);
+    CHECK(seen == 1);
+
+    // The same scheduler on another world.
+    cyorbe::World other;
+    seen = 0;
+    other.add<Bar>(other.createEntity(), 4);
+    scheduler.run(other, jobs, 0.0);
+    CHECK(seen == 1);
+}
+
 struct TestCase {
     const char* name;
     void (*run)();
@@ -238,6 +332,8 @@ constexpr TestCase kCases[] = {
     {"B2-add", testAddReturnsTheLiveComponentAfterCallbacks},
     {"B2-removed", testCallbacksThatRemoveWhatWasAdded},
     {"B2-deferred", testDeferredAndRemoveCallbacksFollowTheComponent},
+    {"B3-reactive", testReactiveSystemSeesEveryChangeOnce},
+    {"B3-replaced", testReactiveSystemSeesAReplacedContent},
 };
 
 } // namespace

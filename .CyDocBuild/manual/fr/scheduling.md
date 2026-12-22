@@ -31,6 +31,18 @@ Dans une phase, les accès disjoints peuvent partager une étape parallèle. Les
 
 Les phases s'exécutent dans l'ordre `PreUpdate`, `FixedPhysics`, `Update`, `TransformPropagate`, `PostUpdate`, puis `RenderExtract`. Placez la propagation des transformations après les systèmes modifiant les transformations locales. L'application reste responsable du pas fixe et de la répétition des mises à jour physiques.
 
+## Systèmes réactifs {#reactive}
+
+Un système qui ne traite que ce qui a changé donne `ctx.lastRunTick` à sa requête :
+
+```cpp
+ctx.world.query<cyorbe::Read<cyorbe::WorldTransform>, cyorbe::Changed<cyorbe::WorldTransform>>()
+    .sinceTick(ctx.lastRunTick)
+    .each([](const cyorbe::WorldTransform& t) { /* envoi */ });
+```
+
+Il reçoit une fois chaque écriture faite depuis son passage précédent : par un autre étage ou une autre phase, par une commande différée, par un observateur, ou par l'hôte entre deux passages. Le tick du monde avance au début de `Scheduler::run` et après chaque étage ; il ne compte pas les images. Après `World::clear()` ou un chargement, `lastRunTick` repart de 0.
+
 ## Commandes structurelles différées {#commands}
 
 Utilisez le `ThreadCommandBuffer` d'un worker pour enregistrer créations et suppressions d'entités, changements de composants et modifications de relations pendant le travail parallèle. `CommandBufferSet::playback(world)` applique les commandes aux points de synchronisation. Un `DeferredEntity` désigne une création différée jusqu'à sa résolution lors de l'application.

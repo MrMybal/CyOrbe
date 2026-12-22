@@ -280,7 +280,11 @@ public:
     [[nodiscard]] uint64_t currentTick() const noexcept { return currentTick_; }
     uint64_t advanceTick() noexcept { return ++currentTick_; }
     /// For a world read back from a save, which goes on from the tick it was saved at.
-    void setCurrentTick(uint64_t tick) noexcept { currentTick_ = tick == 0u ? 1u : tick; }
+    void setCurrentTick(uint64_t tick) noexcept;
+    /// Changes when the ticks noted before stop meaning anything: the world was cleared, or its tick
+    /// went back. Never the same in two worlds. Whoever keeps a tick for sinceTick() keeps this with
+    /// it, and starts again from 0 when it differs (the Scheduler does).
+    [[nodiscard]] uint64_t contentId() const noexcept { return contentId_; }
 
     // -------------------------------------------------------------------------
     // Determinism verification
@@ -353,6 +357,7 @@ private:
     ObserverRegistry observers_;
 
     uint64_t currentTick_{1};
+    uint64_t contentId_{0};
     bool wasAlreadyPresent_{false};
 
     /// add<T>() on an entity that is not alive returns a reference to this slot of the world, one

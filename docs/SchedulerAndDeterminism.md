@@ -19,6 +19,12 @@ Each system declares `read<T>()`, `write<T>()`, or `exclusive()` accesses. `Sche
 - Systems with Read/Write or Write/Write conflicts are serialized across consecutive stages while preserving deterministic registration order.
 - `QueryCache` uses `std::shared_mutex` to protect its cache. Component access and callback captures must still obey the declared system access and application synchronization rules.
 
+## Reactive Systems
+
+`ctx.lastRunTick` is the world tick of the previous run of the system. `.sinceTick(ctx.lastRunTick)` with `Changed<T>` gives everything written since, once, wherever it was written: another stage or phase, a deferred command, an observer, the host between two runs. For that, the world tick advances at the start of `Scheduler::run` and after every stage, before the playback of its commands: it is not a count of frames. The number of ticks per run depends on the stages only, never on the number of workers.
+
+After `World::clear()`, a load, or a run on another world, `lastRunTick` starts again from 0 (`World::contentId()` tells the contents apart). A system must declare what it reads: in the same parallel stage as an undeclared writer, it shares its tick.
+
 ## Deterministic Thread-Local CommandBuffers
 
 During parallel jobs, structural mutations (`createEntity`, `destroyEntity`, `addComponent`, `setComponent`, `removeComponent`, `addRelation`, `removeRelation`) are recorded into per-worker `ThreadCommandBuffer` instances backed by fixed-address 16 KB linear arena blocks:

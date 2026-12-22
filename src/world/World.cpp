@@ -2,6 +2,7 @@
 #include "cyorbe/world/World.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cassert>
 #include <cstddef>
 #include <cstring>
@@ -10,6 +11,11 @@
 namespace cyorbe {
 
 namespace {
+
+[[nodiscard]] uint64_t nextContentId() noexcept {
+    static std::atomic<uint64_t> next{1u};
+    return next.fetch_add(1u, std::memory_order_relaxed);
+}
 
 // A copy of a component value, held outside the chunks while an entity moves between archetypes.
 // The value given to addRaw may be in a chunk of this world (another component of the entity, the
@@ -57,6 +63,7 @@ World::World() {
     registry_.registerComponent<PrefabTag>("cyorbe.PrefabTag");
     registry_.registerComponent<LocalTransform>("cyorbe.LocalTransform");
     registry_.registerComponent<WorldTransform>("cyorbe.WorldTransform");
+    contentId_ = nextContentId();
     emptyArchetype_ = getOrCreateArchetype(ArchetypeSignature{});
 }
 
@@ -90,7 +97,16 @@ void World::clear() {
     entities_.clear();
     entityIndex_.clear();
     currentTick_ = 1u;
+    contentId_ = nextContentId();
     emptyArchetype_ = getOrCreateArchetype(ArchetypeSignature{});
+}
+
+void World::setCurrentTick(uint64_t tick) noexcept {
+    const uint64_t next = tick == 0u ? 1u : tick;
+    if (next < currentTick_) {
+        contentId_ = nextContentId();
+    }
+    currentTick_ = next;
 }
 
 EntityId World::createEntity(EntityFlag flags) {

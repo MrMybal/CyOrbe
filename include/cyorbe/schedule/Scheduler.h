@@ -32,6 +32,8 @@ struct SystemContext {
     IJobSystem& jobSystem;
     CommandBufferSet& commands;
     uint32_t systemOrderId{0};
+    /// The tick of the previous run of this system: `.sinceTick(ctx.lastRunTick)` gives what was
+    /// written after it, once. 0 on the first run on a world, or on a content put in its place.
     uint64_t lastRunTick{0};
     uint64_t currentTick{0};
     double deltaTime{0.0};
@@ -106,6 +108,9 @@ public:
     void compile();
 
     /// Executes all phases in order on `jobSystem`, merging CommandBuffers deterministically.
+    /// The world tick advances once at the start, then after each stage: what is written after a
+    /// system ran (deferred commands, observers, later stages, the host between two runs) has a
+    /// later tick than that run. The ticks do not depend on the number of workers.
     void run(World& world, IJobSystem& jobSystem, double deltaTime = 0.0);
 
     /// Convenience single-phase execution.
@@ -131,6 +136,7 @@ private:
     std::vector<RegisteredSystem> systems_;
     std::array<std::vector<std::vector<uint32_t>>, kPhaseCount> phaseStages_;
     CommandBufferSet commandBuffers_{1u};
+    uint64_t contentId_{0}; ///< The content the lastRunTick of the systems belong to.
     bool dirty_{true};
 };
 

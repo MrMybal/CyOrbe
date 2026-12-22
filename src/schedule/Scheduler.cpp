@@ -137,12 +137,20 @@ void Scheduler::runPhase(Phase phase, World& world, IJobSystem& jobSystem, doubl
     CYORBE_TRACE_VALUE(trace::PhaseIndex, p);
 
     commandBuffers_.resize(jobSystem.workerCount());
-    const uint64_t tick = world.currentTick();
 
     for (const auto& stage : phaseStages_[p]) {
         if (stage.empty()) {
             continue;
         }
+        if (contentId_ != world.contentId()) {
+            // Another world, or a content that replaced the one of the last run: the ticks noted
+            // then may be ahead of everything that is written from now on.
+            contentId_ = world.contentId();
+            for (auto& sys : systems_) {
+                sys.lastRunTick = 0u;
+            }
+        }
+        const uint64_t tick = world.currentTick();
 
         if (stage.size() == 1u || jobSystem.workerCount() <= 1u) {
             for (uint32_t sysId : stage) {
@@ -176,6 +184,11 @@ void Scheduler::runPhase(Phase phase, World& world, IJobSystem& jobSystem, doubl
             }
             jobSystem.executeBatch(batch);
         }
+
+        // What is written from here on is newer than the run of these systems. With one tick for the
+        // whole run, a system that came before the writer never saw the write: it noted the very
+        // tick the write carried.
+        world.advanceTick();
 
         // Sync point: deterministic canonical playback of thread CommandBuffers + observer flush
         if (commandBuffers_.hasPendingCommands()) {
