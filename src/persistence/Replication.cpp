@@ -446,6 +446,36 @@ Status RollbackBuffer::restoreTick(World& world, uint64_t tick) const {
         }
     }
 
+    // The parents once restored: those of the capture for its entities, the present ones for the others.
+    // Together they may close a cycle, which the world refuses.
+    const auto restoredParentOf = [&](EntityId e) -> EntityId {
+        const auto it = captured.find(e.identityKey());
+        if (it == captured.end()) {
+            return world.parentOf(e);
+        }
+        for (const Pair& link : it->second->relations) {
+            if (link.relation == kRelationChildOf) {
+                return link.target;
+            }
+        }
+        return EntityId::null();
+    };
+    std::unordered_map<uint64_t, const EntityRecord*> cleared; // entity -> the record whose walk went through it
+    for (const auto& rec : snap->entities) {
+        for (EntityId e = rec.entity; e.isValid(); e = restoredParentOf(e)) {
+            const auto [seen, isNew] = cleared.emplace(e.identityKey(), &rec);
+            if (isNew) {
+                continue;
+            }
+            if (seen->second == &rec) {
+                return Status::error(StatusCode::InvalidState,
+                                     "Rollback cannot restore a parent: an entity that is not under rollback has "
+                                     "become its child since");
+            }
+            break; // an earlier walk went to the root from here
+        }
+    }
+
     const auto targetsOf = [](const std::vector<Pair>& links, RelationId rel) {
         std::vector<uint64_t> keys;
         for (const Pair& link : links) {

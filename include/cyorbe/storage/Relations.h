@@ -110,6 +110,9 @@ public:
     [[nodiscard]] const RelationPolicy& policy(RelationId id) const noexcept;
 
     /// Adds relation (source, rel, target). Returns previous target if exclusive relation replaced one.
+    /// False, and nothing changes, when it is there already or when a ChildOf would make an entity its
+    /// own ancestor: hierarchies are walked without a guard. To exchange a parent and its child, detach
+    /// the child first.
     bool add(EntityId source, RelationId rel, EntityId target, EntityId& outReplacedTarget);
     bool remove(EntityId source, RelationId rel, EntityId target);
 

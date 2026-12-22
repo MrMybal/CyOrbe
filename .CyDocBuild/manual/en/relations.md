@@ -17,7 +17,7 @@ revision: 2
 | `InSector` | Yes | Remove relation | Yes |
 | `InLocalGrid` | Yes | Remove relation | Yes |
 
-`world.addRelation<cyorbe::ChildOf>(child, parent)` attaches a child to a parent. Custom relations use `stableRelationId("game.Targets")` and `world.registerRelation(id, policy)`. Choose `OnDeleteTarget::Cascade`, `Remove` or `Keep` according to your ownership model. A fragmenting relation participates in storage partitioning; a non-fragmenting relation does not create a distinct component layout for each target.
+`world.addRelation<cyorbe::ChildOf>(child, parent)` attaches a child to a parent, and returns `false` when that would make an entity its own ancestor. Custom relations use `stableRelationId("game.Targets")` and `world.registerRelation(id, policy)`. Choose `OnDeleteTarget::Cascade`, `Remove` or `Keep` according to your ownership model. A fragmenting relation participates in storage partitioning; a non-fragmenting relation does not create a distinct component layout for each target.
 
 ## Transform hierarchy {#transforms}
 

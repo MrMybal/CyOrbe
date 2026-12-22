@@ -448,7 +448,10 @@ void loadRelation(World& world, EntityId source, RelationId relation, uint64_t t
                   const EntityRemapContext& remap, const WorldLoadOptions& opts) {
     const EntityId target = remap.findEntity(targetPersistentId);
     if (target.isValid() && world.isAlive(target)) {
-        world.addRelation(source, relation, target);
+        if (!world.addRelation(source, relation, target) && !world.hasRelation(source, relation, target) &&
+            opts.refusedRelations != nullptr) {
+            opts.refusedRelations->push_back(UnresolvedRelation{source, relation, targetPersistentId});
+        }
     } else if (opts.unresolvedRelations != nullptr) {
         opts.unresolvedRelations->push_back(UnresolvedRelation{source, relation, targetPersistentId});
     }

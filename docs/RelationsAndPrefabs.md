@@ -25,6 +25,7 @@ Custom relations can be registered via `world.registerRelation(stableRelationId(
 ## Prefabs & Overrides
 
 - `world.createPrefab()` creates an entity marked with `EntityFlag::IsPrefab` and `PrefabTag`.
+- A `ChildOf` that would make an entity its own ancestor is refused (`addRelation` returns false, nothing changes): detach the child before exchanging it with its parent. A loaded document loses such a relation only, reported in `WorldLoadOptions::refusedRelations`.
 - `world.instantiatePrefab(prefab)` clones components/tags and recursively instantiates `ChildOf` sub-hierarchies while attaching `InstanceOf`. A `PersistentId` is never copied (it is who the prefab is): an instance of a prefab that has one receives its own, `0`, which the host or the next save replaces by a new id.
 - Mutating a component on an instance marks that `ComponentId` as locally overridden (`world.isOverridden<T>(instance)`).
 - Updating a Prefab component propagates automatically to all live instances that have **not** overridden that component. `world.revertOverride<T>(instance)` restores inheritance from the Prefab.

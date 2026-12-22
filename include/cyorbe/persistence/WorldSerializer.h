@@ -449,6 +449,9 @@ struct WorldLoadOptions {
     /// Receives the relations whose target is not in the world. Without this list nothing says
     /// that they were left out.
     std::vector<UnresolvedRelation>* unresolvedRelations{nullptr};
+    /// Receives the relations whose target is there and that the world refuses: a ChildOf that would
+    /// make an entity its own ancestor. The rest of the document is loaded.
+    std::vector<UnresolvedRelation>* refusedRelations{nullptr};
 };
 
 /// Complete binary (.cykive) and JSON world/scene serializer with automatic EntityRef remapping

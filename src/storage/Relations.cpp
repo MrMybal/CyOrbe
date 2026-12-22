@@ -60,6 +60,15 @@ bool RelationStore::add(EntityId source, RelationId rel, EntityId target, Entity
         return false;
     }
 
+    // An entity without children is nobody's ancestor: only moving a subtree walks up.
+    if (rel == kRelationChildOf && !sources(rel, source).empty()) {
+        for (EntityId e = target; e.isValid(); e = firstTarget(e, rel)) {
+            if (e.index() == source.index()) {
+                return false;
+            }
+        }
+    }
+
     const auto& pol = policy(rel);
     const Key fwdKey{source.index(), rel};
     auto& targetsVec = forward_[fwdKey];

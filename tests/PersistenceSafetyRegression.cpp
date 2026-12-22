@@ -511,6 +511,61 @@ void testCustomizedInstancesSurviveASave() {
     }
 }
 
+// B13: a file that holds a cycle of parents (saved by an earlier version) loads without it, and says so.
+void testLoadedParentCycle() {
+    const cyorbe::PersistenceRegistry registry = makeSaveRegistry();
+    const cyorbe::WorldSerializer serializer(registry);
+    cyorbe::World world;
+    const auto a = world.createEntity(), b = world.createEntity(), c = world.createEntity();
+    world.add<cyorbe::PersistentId>(a, 101u);
+    world.add<cyorbe::PersistentId>(b, 102u);
+    world.add<cyorbe::PersistentId>(c, 103u);
+    world.addRelation<cyorbe::ChildOf>(b, a);
+    world.addRelation<cyorbe::ChildOf>(c, b);
+    auto saved = serializer.saveJson(world);
+    CHECK(saved.ok());
+    // b is the child of c instead of a.
+    std::string text = saved.value();
+    const std::string from = "\"targetPersistentId\": 101";
+    const size_t at = text.find(from);
+    CHECK(at != std::string::npos);
+    if (at == std::string::npos) {
+        return;
+    }
+    text.replace(at, from.size(), "\"targetPersistentId\": 103");
+    cyorbe::World loaded;
+    std::vector<cyorbe::UnresolvedRelation> refused;
+    cyorbe::WorldLoadOptions options{};
+    options.refusedRelations = &refused;
+    CHECK(serializer.loadJson(text, loaded, options).ok());
+    CHECK(refused.size() == 1u && refused[0].relation == cyorbe::kRelationChildOf);
+    size_t children = 0u;
+    loaded.query<cyorbe::Read<cyorbe::PersistentId>>().each([&](cyorbe::EntityId e, const cyorbe::PersistentId&) {
+        children += loaded.parentOf(e).isValid() ? 1u : 0u;
+    });
+    CHECK(loaded.entityCount() == 3u && children == 1u);
+}
+
+// B13: a rollback that would close a cycle through an entity it does not restore refuses, and changes nothing.
+void testRollbackParentCycle() {
+    const cyorbe::PersistenceRegistry registry = makeRollbackRegistry();
+    cyorbe::RollbackBuffer rollback(registry, 4u);
+    cyorbe::World world;
+    const auto tracked = world.createEntity(), outside = world.createEntity();
+    world.add<cyorbe::RollbackStateTag>(tracked);
+    world.add<Life>(tracked, 1);
+    world.addRelation<cyorbe::ChildOf>(tracked, outside);
+    CHECK(rollback.captureTick(world, 1u).ok());
+    world.removeRelation<cyorbe::ChildOf>(tracked, outside);
+    world.addRelation<cyorbe::ChildOf>(outside, tracked);
+    world.set<Life>(tracked, Life{2});
+    CHECK(rollback.restoreTick(world, 1u).code == cyorbe::StatusCode::InvalidState);
+    CHECK(world.get<Life>(tracked)->points == 2 && world.parentOf(outside) == tracked && !world.parentOf(tracked).isValid());
+    world.removeRelation<cyorbe::ChildOf>(outside, tracked);
+    CHECK(rollback.restoreTick(world, 1u).ok());
+    CHECK(world.get<Life>(tracked)->points == 1 && world.parentOf(tracked) == outside);
+}
+
 struct OtherLife {
     int points{0};
 };
@@ -542,6 +597,8 @@ constexpr TestCase kCases[] = {
     {"B6-batch", testSectorReferencesStayInTheirSector},
     {"B6-outside", testReferencesToEntitiesOutsideOfTheDocument},
     {"B8-overrides", testCustomizedInstancesSurviveASave},
+    {"B13-load", testLoadedParentCycle},
+    {"B13-rollback", testRollbackParentCycle},
 };
 
 } // namespace

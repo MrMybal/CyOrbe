@@ -535,6 +535,42 @@ void testRelationToAnEntityBeingDestroyed() {
     CHECK(world.childrenOf(other).empty() && !world.parentOf(other).isValid());
 }
 
+// B13: an entity is never its own ancestor.
+void testParentCyclesAreRefused() {
+    cyorbe::World world;
+    std::vector<cyorbe::EntityId> e;
+    for (int i = 0; i < 4; ++i) {
+        e.push_back(world.createEntity());
+        cyorbe::LocalTransform local{};
+        local.translation.x = 1.0;
+        world.add<cyorbe::LocalTransform>(e.back(), local);
+        world.add<cyorbe::WorldTransform>(e.back());
+    }
+    CHECK(world.addRelation<cyorbe::ChildOf>(e[0], e[1]));
+    CHECK(!world.addRelation<cyorbe::ChildOf>(e[1], e[0]));
+    CHECK(world.addRelation<cyorbe::ChildOf>(e[1], e[2]));
+    CHECK(!world.addRelation<cyorbe::ChildOf>(e[2], e[0]));
+    CHECK(!world.parentOf(e[2]).isValid() && world.parentOf(e[0]) == e[1]); // nothing changed
+    CHECK(world.addRelation<cyorbe::ChildOf>(e[0], e[3]));                 // another parent
+    CHECK(world.addRelation<cyorbe::ChildOf>(e[2], e[0]));                 // no longer a cycle
+    for (int i = 0; i < 3; ++i) {
+        world.propagateTransforms();
+        CHECK(world.get<cyorbe::WorldTransform>(e[1])->translation.x == 4.0); // e3 > e0 > e2 > e1
+    }
+
+    // A command does not either, and a prefab can be instantiated.
+    const auto prefab = world.createPrefab();
+    const auto child = world.createPrefab();
+    world.addRelation<cyorbe::ChildOf>(child, prefab);
+    cyorbe::CommandBufferSet commands(1u);
+    commands.forWorker(0u).addRelation(cyorbe::CommandSortKey{}, prefab, cyorbe::kRelationChildOf, child);
+    commands.playback(world);
+    CHECK(!world.parentOf(prefab).isValid());
+    const auto instance = world.isAlive(prefab) && !world.parentOf(prefab).isValid() ? world.instantiatePrefab(prefab)
+                                                                                    : cyorbe::EntityId::null();
+    CHECK(world.childrenOf(instance).size() == 1u);
+}
+
 // B10: two types under one name in one world stop the program with a message. Run one by one
 // (--expect-panic), each ends in the handler.
 void panicOnAdd() {
@@ -582,6 +618,7 @@ constexpr TestCase kCases[] = {
     {"B12-destroy", testDestroyFromOnRemove},
     {"B12-remove", testRemoveFromOnRemove},
     {"B12-relation", testRelationToAnEntityBeingDestroyed},
+    {"B13-cycle", testParentCyclesAreRefused},
 };
 
 constexpr TestCase kPanics[] = {
