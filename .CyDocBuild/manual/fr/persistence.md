@@ -41,7 +41,7 @@ Construisez `SectorStreamer` avec un registre et un `ISectorStorageBackend`. `Di
 1. Utilisez `saveSector` pour écrire un secteur : ses entités racines et tous leurs descendants, où qu'ils soient classés. Un fichier sur disque est remplacé en une fois.
 2. Appelez `requestLoadSector(coord)` pour désérialiser dans un monde intermédiaire isolé.
 3. Interrogez `isSectorReady`, ou utilisez `waitAll()` lorsqu'un blocage convient.
-4. Appelez `mergeReadySectors(targetWorld, sectors, remap)` à un point sûr sur le thread propriétaire du monde et vérifiez le résultat. Tous les secteurs prêts sont fusionnés ; une erreur désigne le premier secteur en échec. Un secteur dont les entités sont déjà dans le monde donne `AlreadyExists` et reste tel quel : déchargez-le d'abord.
+4. Appelez `mergeReadySectors(targetWorld, sectors, remap)` à un point sûr sur le thread propriétaire du monde et vérifiez le résultat. Tous les secteurs prêts sont fusionnés ; une erreur désigne le premier secteur en échec. Un secteur dont les entités sont déjà dans le monde donne `AlreadyExists` et reste tel quel : déchargez-le d'abord. L'appel finit par les observateurs `onAdd`, puis `onSet`, des composants fusionnés, une fois tout le lot dans le monde avec ses relations et ses références : créez-y les objets graphiques et physiques, et libérez-les dans `onRemove`, que le déchargement appelle.
 
 Les relations qui sortent d'un secteur, comme le lien d'une instance vers son prefab, ont besoin d'un nom pour leur cible : un composant `PersistentId`, ou un contexte de correspondance conservé pendant toute la session. Sans l'un ni l'autre, `saveSector` rend une erreur et n'écrit rien. Une relation dont la cible n'est pas encore chargée attend dans `pendingRelations()`.
 

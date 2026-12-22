@@ -51,6 +51,11 @@ public:
     /// Dispatches all queued deferred observer notifications in deterministic FIFO order.
     void flush(World& world);
 
+    /// Whether somebody subscribed to (event, compId).
+    [[nodiscard]] bool observes(ObserverEvent event, ComponentId compId) const {
+        return listeners_.contains(EventKey{event, compId});
+    }
+
     [[nodiscard]] size_t pendingCount() const noexcept { return pending_.size(); }
 
 private:

@@ -45,8 +45,14 @@ public:
     [[nodiscard]] EntityId restoreEntity(EntityId id);
     /// Fast zero-transition clone of an entity's components & tags from `srcWorld` directly into its target Archetype.
     /// A component that can be moved but not copied has its default value on the clone, or is left out.
+    /// No observer is called: notifyArrived() does it, once the clones are linked to each other.
     [[nodiscard]] EntityId cloneEntityFrom(const World& srcWorld, EntityId srcEntity,
                                            ComponentId extraTagOrPair = kInvalidComponentId);
+    /// Calls OnAdd, then OnSet, for the components these entities have, entity after entity (queues
+    /// them when the observers are deferred). For entities that cloneEntityFrom() made, once they are
+    /// complete. The callbacks may change the world: what they add is told by the add itself, and
+    /// what they remove or destroy is not told.
+    void notifyArrived(std::span<const EntityId> entities);
     /// False when the entity is not alive, or is being destroyed already: from an OnRemove callback of
     /// its own, or of an entity destroyed with it. Until the callbacks are done it is alive, and
     /// addRelation refuses it.

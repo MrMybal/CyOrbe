@@ -589,6 +589,44 @@ bool World::addTagRaw(EntityId entity, ComponentId tagOrPairId) {
     return true;
 }
 
+void World::notifyArrived(std::span<const EntityId> entities) {
+    // Listed before the first callback: a component that a callback adds was told already.
+    std::vector<std::pair<EntityId, ComponentId>> arrived;
+    const Archetype* archetype = nullptr;
+    std::vector<ComponentId> observed; // of that archetype: neighbours mostly share one
+    for (const EntityId entity : entities) {
+        const EntityLocation loc = entityLocation(entity);
+        if (!loc.isValid()) {
+            continue;
+        }
+        if (loc.archetype != archetype) {
+            archetype = loc.archetype;
+            observed.clear();
+            for (const ComponentId cid : archetype->signature().ids) {
+                if (!isPairComponentId(cid) && (observers_.observes(ObserverEvent::OnAdd, cid) ||
+                                                observers_.observes(ObserverEvent::OnSet, cid))) {
+                    observed.push_back(cid);
+                }
+            }
+        }
+        for (const ComponentId cid : observed) {
+            arrived.emplace_back(entity, cid);
+        }
+    }
+    const uint64_t content = contentId_;
+    for (const auto& [entity, cid] : arrived) {
+        for (const ObserverEvent event : {ObserverEvent::OnAdd, ObserverEvent::OnSet}) {
+            // A callback may have removed it, or replaced the whole content of the world.
+            if (contentId_ != content) {
+                return;
+            }
+            if (hasRaw(entity, cid) && observers_.observes(event, cid)) {
+                observers_.trigger(*this, event, cid, entity, getMutRawNoOverride(entity, cid));
+            }
+        }
+    }
+}
+
 bool World::notifyRemoval(EntityId entity, ComponentId compId) {
     const std::pair<EntityId, ComponentId> removal{EntityId{entity.identityKey()}, compId};
     if (std::find(removing_.begin(), removing_.end(), removal) != removing_.end()) {

@@ -1021,6 +1021,154 @@ void testDeepPrefabAsset() {
     CHECK(loaded.entityCount() == kDepth);
 }
 
+// B7: a scene of two sectors, to unload and load again.
+struct ObservedScene {
+    cyorbe::PersistenceRegistry registry = [] {
+        cyorbe::PersistenceRegistry r = makeSaveRegistry();
+        r.registerTag<Stunned>("test.Stunned");
+        return r;
+    }();
+    cyorbe::MemorySectorStorage storage;
+    cyorbe::SectorStreamer streamer{registry, storage};
+    cyorbe::World world;
+    cyorbe::SectorManager sectors{1000.0};
+    cyorbe::EntityId prefab;
+
+    ObservedScene() {
+        prefab = world.createPrefab();
+        world.add<cyorbe::PersistentId>(prefab, 100u);
+        world.add<Life>(prefab, 10);
+        world.add<Title>(prefab, Title{"of the prefab"});
+        const auto a = named(1u), child = named(2u), b = named(3u), instance = world.instantiatePrefab(prefab);
+        world.set<cyorbe::PersistentId>(instance, cyorbe::PersistentId{4u});
+        world.set<Life>(instance, Life{4}); // customized
+        world.add<Stunned>(child);
+        world.add<Link>(a, Link{{b, 3u}}); // to the sector that is merged after its own
+        CHECK(world.addRelation<cyorbe::ChildOf>(child, a) && world.addRelation<Owns>(a, b));
+        for (const auto e : {a, child, instance}) {
+            sectors.assignEntity(world, e, kSectorA);
+        }
+        sectors.assignEntity(world, b, kSectorB);
+    }
+    cyorbe::EntityId named(uint64_t id) {
+        const auto e = world.createEntity();
+        world.add<cyorbe::PersistentId>(e, id);
+        world.add<Life>(e, static_cast<int32_t>(id));
+        return e;
+    }
+    void unload() {
+        CHECK(streamer.unloadSector(world, sectors, kSectorA, true).ok());
+        CHECK(streamer.unloadSector(world, sectors, kSectorB, true).ok());
+        CHECK(world.isAlive(prefab));
+    }
+    cyorbe::StatusCode load() {
+        streamer.requestLoadSector(kSectorA);
+        streamer.requestLoadSector(kSectorB);
+        streamer.waitAll();
+        return streamer.mergeReadySectors(world, sectors).status().code;
+    }
+};
+
+// B7: what a sector brings is told to the observers as what it takes away, once the batch is there.
+void testLoadedSectorsTellTheirObservers() {
+    for (const bool deferred : {false, true}) {
+        ObservedScene s;
+        std::string added, set, removed;
+        int stunned = 0;
+        bool complete = true;
+        s.world.onAdd<Life>([&](cyorbe::World& w, cyorbe::EntityId e, const Life& life) {
+            added += std::to_string(life.points);
+            // Everything is in the world, and linked, before the first callback.
+            for (const int points : {1, 2, 3, 4}) {
+                complete = complete && findByPoints(w, points).isValid();
+            }
+            const auto a = findByPoints(w, 1), b = findByPoints(w, 3);
+            const auto* link = w.get<Link>(a);
+            complete = complete && link != nullptr && link->target.entity == b && w.hasRelation<Owns>(a, b) &&
+                       w.parentOf(findByPoints(w, 2)) == a && !w.relations().targets(e, cyorbe::kRelationInSector).empty() &&
+                       w.prefabOf(findByPoints(w, 4)) == s.prefab;
+        });
+        s.world.onSet<Life>([&](cyorbe::World&, cyorbe::EntityId, const Life& life) { set += std::to_string(life.points); });
+        s.world.onAdd<Stunned>([&](cyorbe::World& w, cyorbe::EntityId e) {
+            ++stunned;
+            complete = complete && w.get<Life>(e)->points == 2;
+        });
+        s.world.onRemove<Life>([&](cyorbe::World&, cyorbe::EntityId, const Life& life) { removed += std::to_string(life.points); });
+        s.unload();
+        std::sort(removed.begin(), removed.end());
+        CHECK(removed == "1234" && added.empty() && set.empty());
+
+        s.world.observers().setDeferred(deferred);
+        CHECK(s.load() == cyorbe::StatusCode::Ok);
+        if (deferred) { // at the next synchronization point, as for any other component
+            CHECK(added.empty() && set.empty() && stunned == 0);
+            s.world.flushObservers();
+        }
+        std::sort(added.begin(), added.end());
+        std::sort(set.begin(), set.end());
+        CHECK(added == "1234" && set == "1234" && stunned == 1 && complete);
+
+        // Being told of a component is not customizing it.
+        const auto instance = findByPoints(s.world, 4);
+        CHECK(s.world.isOverridden<Life>(instance) && !s.world.isOverridden<Title>(instance));
+        s.world.set<Title>(s.prefab, Title{"changed"});
+        CHECK(s.world.get<Title>(instance)->text == "changed");
+        // A sector that is refused because it is there tells nothing.
+        added.clear();
+        CHECK(s.load() == cyorbe::StatusCode::AlreadyExists);
+        s.world.flushObservers();
+        CHECK(added.empty());
+    }
+}
+
+// B7: a sector that cannot be read does not keep the others from being told.
+void testLoadedSectorsTellTheirObserversBesideADamagedOne() {
+    ObservedScene s;
+    s.unload();
+    const std::vector<uint8_t> damaged{1u, 2u, 3u};
+    CHECK(s.storage.writeSector(kSectorB, damaged).ok());
+    int lives = 0;
+    s.world.onAdd<Life>([&](cyorbe::World&, cyorbe::EntityId, const Life&) { ++lives; });
+    CHECK(s.load() != cyorbe::StatusCode::Ok && lives == 3);
+}
+
+// B7: the callbacks may change the world they are called from.
+void testObserversOfASectorChangeTheWorld() {
+    {
+        ObservedScene s;
+        s.unload();
+        int lives = 0, titles = 0;
+        s.world.onAdd<Life>([&](cyorbe::World& w, cyorbe::EntityId e, Life& life) {
+            CHECK(w.isAlive(e) && w.get<Life>(e) == &life);
+            if (++lives > 1) {
+                return;
+            }
+            // All of the others: one goes, those that stay are given something.
+            const auto b = findByPoints(w, 3);
+            CHECK(b.isValid() && w.destroyEntity(b));
+            for (const int points : {1, 2}) {
+                w.add<Title>(findByPoints(w, points), Title{"added by the callback"});
+            }
+        });
+        s.world.onAdd<Title>([&](cyorbe::World&, cyorbe::EntityId, const Title&) { ++titles; });
+        CHECK(s.load() == cyorbe::StatusCode::Ok);
+        CHECK(lives == 3); // the one that went was not told
+        CHECK(titles == 3); // the two that were added, once each, and the instance's
+    }
+    {
+        ObservedScene s;
+        s.unload();
+        int lives = 0;
+        s.world.onAdd<Life>([&](cyorbe::World& w, cyorbe::EntityId, const Life&) {
+            ++lives;
+            w.clear();
+            (void)w.createEntity(); // under the id of one of those that were loaded, perhaps
+        });
+        CHECK(s.load() == cyorbe::StatusCode::Ok);
+        CHECK(lives == 1 && s.world.entityCount() == 1u);
+    }
+}
+
 struct OtherLife {
     int points{0};
 };
@@ -1051,6 +1199,9 @@ constexpr TestCase kCases[] = {
     {"B5-serializer", testSerializerReportsRelationsThatLeaveTheDocument},
     {"B6-batch", testSectorReferencesStayInTheirSector},
     {"B6-outside", testReferencesToEntitiesOutsideOfTheDocument},
+    {"B7-observers", testLoadedSectorsTellTheirObservers},
+    {"B7-damaged", testLoadedSectorsTellTheirObserversBesideADamagedOne},
+    {"B7-callbacks", testObserversOfASectorChangeTheWorld},
     {"B8-overrides", testCustomizedInstancesSurviveASave},
     {"B13-load", testLoadedParentCycle},
     {"B13-rollback", testRollbackParentCycle},

@@ -538,6 +538,13 @@ Expected<uint32_t> SectorStreamer::mergeReadySectors(
         }
     }
     CYORBE_TRACE_VALUE(trace::MergedEntities, totalMerged);
+    // Last: the callbacks find every sector of the batch in the world, its links and references made.
+    std::vector<EntityId> arrived;
+    arrived.reserve(totalMerged);
+    for (const MergedSector& merged : mergedSectors) {
+        arrived.insert(arrived.end(), merged.entities.begin(), merged.entities.end());
+    }
+    targetWorld.notifyArrived(arrived);
     if (!firstError.ok()) {
         return firstError;
     }

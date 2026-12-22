@@ -111,6 +111,9 @@ public:
     /// none, in the target world.
     /// A relation that leaves its sector is made with the live entity that `globalRemap` or a
     /// PersistentId names; while there is none, it waits in pendingRelations().
+    /// The observers of the merged components are called last (OnAdd, then OnSet), in the order of the
+    /// sectors, when the whole batch is in the world and linked; the total counts the entities merged,
+    /// even those that a callback destroyed.
     /// The merged entities are bound in `globalRemap` under the id of their file, except where that id
     /// already names another live entity.
     [[nodiscard]] Expected<uint32_t> mergeReadySectors(
