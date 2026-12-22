@@ -893,7 +893,14 @@ Status WorldSerializer::loadJson(
         if (auto cit = eObj.find("components"); cit != eObj.end() && cit->second.isObject()) {
             for (const auto& [typeName, compVal] : *cit->second.asObject()) {
                 const ComponentCodec* codec = registry_->findByName(typeName);
-                if (codec == nullptr || codec->isTag || !codec->decodeJson) {
+                if (codec == nullptr) {
+                    continue;
+                }
+                if (codec->isTag) { // written when the type had data, as in loadBinary
+                    world.addTagRaw(e, codec->componentId);
+                    continue;
+                }
+                if (!codec->decodeJson) {
                     continue;
                 }
                 Status st = codec->decodeJson(world, e, compVal, jOpts);

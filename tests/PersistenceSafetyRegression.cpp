@@ -644,6 +644,42 @@ void testFailedLoadLeavesNothing() {
     }
 }
 
+// C2: a type that was a tag when the file was saved has data now, or the other way round.
+void testTagBecameData() {
+    cyorbe::PersistenceRegistry asTag;
+    asTag.registerTag<ShieldTag>("test.Shield");
+    cyorbe::PersistenceRegistry asData;
+    asData.registerComponent<Shield>();
+    cyorbe::World tagged, valued;
+    tagged.add<ShieldTag>(tagged.createEntity());
+    valued.add<Shield>(valued.createEntity(), 3);
+    const Document tags = saveBoth(tagged, asTag);
+    const Document values = saveBoth(valued, asData);
+    for (const bool binary : {true, false}) {
+        cyorbe::World world;
+        CHECK(loadOne(tags, binary, world, asData).ok());
+        const auto e = world.currentEntity(0u);
+        CHECK(world.has<Shield>(e) && world.get<Shield>(e)->strength == 7); // its default value
+        cyorbe::World back;
+        CHECK(loadOne(values, binary, back, asTag).ok());
+        CHECK(back.has<ShieldTag>(back.currentEntity(0u)));
+    }
+    // By its id alone, a component is not added without a value.
+    const auto e = valued.createEntity();
+    CHECK(!valued.addTagRaw(e, cyorbe::componentIdOf<Shield>()) && !valued.has<Shield>(e));
+
+    // The same in the patch of a prefab instance.
+    const auto prefab = tagged.createPrefab();
+    const auto instance = tagged.instantiatePrefab(prefab);
+    tagged.add<ShieldTag>(instance);
+    const auto patch = cyorbe::PrefabAsset::saveInstanceOverrides(tagged, instance, asTag);
+    CHECK(patch.ok());
+    cyorbe::World target;
+    const auto other = target.instantiatePrefab(target.createPrefab());
+    CHECK(cyorbe::PrefabAsset::applyInstanceOverrides(target, other, patch.value(), asData).ok());
+    CHECK(target.has<Shield>(other) && target.get<Shield>(other)->strength == 7);
+}
+
 struct OtherLife {
     int points{0};
 };
@@ -678,6 +714,7 @@ constexpr TestCase kCases[] = {
     {"B13-load", testLoadedParentCycle},
     {"B13-rollback", testRollbackParentCycle},
     {"C1-failure", testFailedLoadLeavesNothing},
+    {"C2-tag", testTagBecameData},
 };
 
 } // namespace

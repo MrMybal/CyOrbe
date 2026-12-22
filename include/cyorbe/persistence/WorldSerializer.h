@@ -208,6 +208,8 @@ struct ComponentCodec {
         applyBitDelta;
     std::function<std::shared_ptr<void>(const void* srcPtr)> cloneValue;
     std::function<std::shared_ptr<void>()> makeDefault;
+    /// Adds the component with the value at `srcPtr`; null for a tag. A data component given null is
+    /// added with its default value, and left as it is when the entity already has it.
     std::function<void(World&, EntityId, const void* srcPtr)> setFromPtr;
     std::function<const void*(const World&, EntityId)> getConstPtr;
     std::function<void*(World&, EntityId)> getOrAddMutPtr;
@@ -355,6 +357,12 @@ public:
         };
 
         codec.setFromPtr = [](World& world, EntityId e, const void* srcPtr) {
+            if (srcPtr == nullptr) { // written when the type was a tag: there is no value to copy
+                if (!world.has<CleanT>(e)) {
+                    world.add<CleanT>(e);
+                }
+                return;
+            }
             world.set<CleanT>(e, *static_cast<const CleanT*>(srcPtr));
         };
 

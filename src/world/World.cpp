@@ -537,8 +537,10 @@ bool World::addTagRaw(EntityId entity, ComponentId tagOrPairId) {
     if (!entities_.isAlive(entity)) {
         return false;
     }
-    if (registry_.find(tagOrPairId) == nullptr) {
+    if (const TypeInfo* info = registry_.find(tagOrPairId); info == nullptr) {
         registry_.registerPairTag(tagOrPairId);
+    } else if (!info->isTag) {
+        return false;
     }
     const EntityLocation loc = entityIndex_.get(entity);
     if (!loc.isValid() || loc.archetype->hasComponent(tagOrPairId)) {

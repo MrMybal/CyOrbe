@@ -189,6 +189,8 @@ public:
     /// addRaw with a value of the caller's, not in the world, that is moved from. The caller still
     /// destroys it.
     void* addRawMoved(EntityId entity, ComponentId compId, void* value);
+    /// False when the entity has it already, or when the id is that of a component with data: it would
+    /// be there without a value.
     bool addTagRaw(EntityId entity, ComponentId tagOrPairId);
     bool removeRaw(EntityId entity, ComponentId compId);
     [[nodiscard]] bool hasRaw(EntityId entity, ComponentId compId) const noexcept;
