@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <string>
+#include <unordered_map>
+#include <utility>
 #include <variant>
 #include <unordered_set>
 
@@ -295,6 +297,76 @@ namespace {
     return entities;
 }
 
+// The relations of the entities of a save, as they are written.
+class SavedRelations {
+public:
+    /// `callersTable`: the ids of `remap` outlive this save, so that an entity outside of the document
+    /// can be given one.
+    SavedRelations(const World& world, const WorldSaveOptions& opts, EntityRemapContext& remap, bool callersTable)
+        : world_(world), opts_(opts), remap_(remap), callersTable_(callersTable) {
+        for (const UnresolvedRelation& link : opts.unresolvedRelations) {
+            unresolved_[link.source.identityKey()].push_back(
+                SerializedRelationRecord{link.relation, link.targetPersistentId});
+        }
+    }
+
+    /// Sorted by (relationId, targetPersistentId), whatever the order they were made in.
+    [[nodiscard]] std::vector<SerializedRelationRecord> of(EntityId e) const {
+        std::vector<SerializedRelationRecord> records;
+        for (const Pair& p : world_.relations().allOutgoing(e)) {
+            if (!world_.isAlive(p.target)) {
+                continue;
+            }
+            if (const uint64_t targetPid = nameOf(p); targetPid != 0ULL) {
+                records.push_back(SerializedRelationRecord{p.relation, targetPid});
+            } else if (opts_.unsavedRelations != nullptr) {
+                opts_.unsavedRelations->push_back(UnsavedRelation{e, p.relation, p.target});
+            }
+        }
+        if (const auto it = unresolved_.find(e.identityKey()); it != unresolved_.end()) {
+            records.insert(records.end(), it->second.begin(), it->second.end());
+        }
+        const auto key = [](const SerializedRelationRecord& r) { return std::pair{r.relationId, r.targetPersistentId}; };
+        std::sort(records.begin(), records.end(), [&key](const auto& a, const auto& b) { return key(a) < key(b); });
+        records.erase(std::unique(records.begin(), records.end(),
+                                  [&key](const auto& a, const auto& b) { return key(a) == key(b); }),
+                      records.end());
+        return records;
+    }
+
+private:
+    [[nodiscard]] uint64_t nameOf(const Pair& p) const {
+        if (const uint64_t known = remap_.findPersistentId(p.target); known != 0ULL) {
+            return known;
+        }
+        if (const auto* id = world_.get<PersistentId>(p.target); id != nullptr && id->uuid != 0ULL) {
+            return id->uuid;
+        }
+        // The entity of a sector is made again by whoever merges the sector.
+        if (callersTable_ && p.relation != kRelationInSector) {
+            return remap_.getOrAssignPersistentId(world_, p.target);
+        }
+        return 0ULL;
+    }
+
+    const World& world_;
+    const WorldSaveOptions& opts_;
+    EntityRemapContext& remap_;
+    bool callersTable_;
+    std::unordered_map<uint64_t, std::vector<SerializedRelationRecord>> unresolved_;
+};
+
+// Makes the relation, or reports it when its target is not there.
+void loadRelation(World& world, EntityId source, RelationId relation, uint64_t targetPersistentId,
+                  const EntityRemapContext& remap, const WorldLoadOptions& opts) {
+    const EntityId target = remap.findEntity(targetPersistentId);
+    if (target.isValid() && world.isAlive(target)) {
+        world.addRelation(source, relation, target);
+    } else if (opts.unresolvedRelations != nullptr) {
+        opts.unresolvedRelations->push_back(UnresolvedRelation{source, relation, targetPersistentId});
+    }
+}
+
 } // namespace
 
 Expected<std::vector<uint8_t>> WorldSerializer::saveBinary(
@@ -312,6 +384,7 @@ Expected<std::vector<uint8_t>> WorldSerializer::saveBinary(
     // Pass 1: collect entities in canonical EntityId::index() order & bind persistentIds
     const std::vector<EntityId> entitiesToSave = entitiesToSaveOf(world, opts);
     bindPersistentIds(world, entitiesToSave, remap);
+    const SavedRelations relations(world, opts, remap, remapCtx != nullptr);
 
     cykive::WriteOptions wOpts{};
     wOpts.deterministic = opts.deterministic;
@@ -360,30 +433,7 @@ Expected<std::vector<uint8_t>> WorldSerializer::saveBinary(
             }
         }
 
-        // Outgoing relations sorted canonically by (relationId, targetPersistentId)
-        auto outgoing = world.relations().allOutgoing(e);
-        for (const Pair& p : outgoing) {
-            if (!world.isAlive(p.target)) {
-                continue;
-            }
-            uint64_t targetPid = remap.findPersistentId(p.target);
-            if (targetPid == 0ULL) {
-                if (const auto* tp = world.get<PersistentId>(p.target); tp != nullptr && tp->uuid != 0ULL) {
-                    targetPid = tp->uuid;
-                }
-            }
-            if (targetPid != 0ULL) {
-                rec.relations.push_back(SerializedRelationRecord{p.relation, targetPid});
-            }
-        }
-        std::sort(rec.relations.begin(), rec.relations.end(),
-                  [](const SerializedRelationRecord& a, const SerializedRelationRecord& b) {
-                      if (a.relationId != b.relationId) {
-                          return a.relationId < b.relationId;
-                      }
-                      return a.targetPersistentId < b.targetPersistentId;
-                  });
-
+        rec.relations = relations.of(e);
         doc.entities.push_back(std::move(rec));
     }
 
@@ -470,10 +520,7 @@ Status WorldSerializer::loadBinary(
         const EntityId e = createdEntities[i];
 
         for (const auto& relRec : rec.relations) {
-            const EntityId target = remap.findEntity(relRec.targetPersistentId);
-            if (target.isValid() && world.isAlive(target)) {
-                world.addRelation(e, relRec.relationId, target);
-            }
+            loadRelation(world, e, relRec.relationId, relRec.targetPersistentId, remap, opts);
         }
     }
 
@@ -511,6 +558,7 @@ Expected<std::string> WorldSerializer::saveJson(
 
     const std::vector<EntityId> entitiesToSave = entitiesToSaveOf(world, opts);
     bindPersistentIds(world, entitiesToSave, remap);
+    const SavedRelations relations(world, opts, remap, remapCtx != nullptr);
 
     cykive::JsonWriteOptions jOpts{};
     jOpts.pretty = true;
@@ -560,29 +608,7 @@ Expected<std::string> WorldSerializer::saveJson(
         entObj["tags"] = cykive::JsonValue(std::move(tagsArr));
 
         cykive::JsonArray relsArr;
-        auto outgoing = world.relations().allOutgoing(e);
-        std::vector<SerializedRelationRecord> rels;
-        for (const Pair& p : outgoing) {
-            if (!world.isAlive(p.target)) {
-                continue;
-            }
-            uint64_t targetPid = remap.findPersistentId(p.target);
-            if (targetPid == 0ULL) {
-                if (const auto* tp = world.get<PersistentId>(p.target); tp != nullptr && tp->uuid != 0ULL) {
-                    targetPid = tp->uuid;
-                }
-            }
-            if (targetPid != 0ULL) {
-                rels.push_back(SerializedRelationRecord{p.relation, targetPid});
-            }
-        }
-        std::sort(rels.begin(), rels.end(),
-                  [](const SerializedRelationRecord& a, const SerializedRelationRecord& b) {
-                      if (a.relationId != b.relationId) {
-                          return a.relationId < b.relationId;
-                      }
-                      return a.targetPersistentId < b.targetPersistentId;
-                  });
+        const std::vector<SerializedRelationRecord> rels = relations.of(e);
         for (const auto& r : rels) {
             cykive::JsonObject relObj;
             relObj["relationId"] = cykive::JsonValue(static_cast<uint64_t>(r.relationId));
@@ -744,10 +770,7 @@ Status WorldSerializer::loadJson(
                 if (!rId || !rTgt) {
                     continue;
                 }
-                const EntityId target = remap.findEntity(rTgt.value());
-                if (target.isValid() && world.isAlive(target)) {
-                    world.addRelation(e, static_cast<RelationId>(rId.value()), target);
-                }
+                loadRelation(world, e, static_cast<RelationId>(rId.value()), rTgt.value(), remap, opts);
             }
         }
     }

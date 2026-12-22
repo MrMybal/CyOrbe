@@ -4,7 +4,9 @@
 #include <algorithm>
 #include <chrono>
 #include <fstream>
-#include <unordered_set>
+#include <string>
+#include <unordered_map>
+#include <utility>
 
 namespace cyorbe {
 
@@ -144,11 +146,27 @@ Status SectorStreamer::saveSector(
     } else {
         opts.entities = members;
     }
+    if (pendingContentId_ == world.contentId()) {
+        opts.unresolvedRelations = pendingRelations_;
+    }
+    std::vector<UnsavedRelation> unsaved;
+    opts.unsavedRelations = &unsaved;
 
     WorldSerializer serializer(*registry_);
     auto bytesRes = serializer.saveBinary(world, opts, globalRemap);
     if (!bytesRes) {
         return bytesRes.status();
+    }
+    for (const UnsavedRelation& link : unsaved) {
+        if (link.relation != kRelationInSector) { // made again by the merge
+            const std::string& name = world.relations().policy(link.relation).name;
+            return Status::error(StatusCode::InvalidState,
+                                 "Sector not saved: relation " +
+                                     (name.empty() ? std::to_string(link.relation) : name) + " of entity " +
+                                     std::to_string(link.source.index()) + " leaves the sector, and its target (entity " +
+                                     std::to_string(link.target.index()) +
+                                     ") has no PersistentId: give it one, or pass an EntityRemapContext");
+        }
     }
     return backend_->writeSector(coord, bytesRes.value());
 }
@@ -176,6 +194,7 @@ void SectorStreamer::requestLoadSector(cyskalyr::SectorCoord coord) {
         WorldSerializer serializer(*reg);
         WorldLoadOptions loadOpts{};
         loadOpts.clearWorldBeforeLoad = true;
+        loadOpts.unresolvedRelations = &staged.unresolvedRelations;
         staged.status = serializer.loadBinary(
             bytesRes.value(), *staged.stagingWorld, loadOpts, &staged.stagingRemap);
         return staged;
@@ -309,7 +328,67 @@ Expected<uint32_t> SectorStreamer::mergeSingleSector(
         }
     }
 
+    // The relations that leave the sector: their target is known once the whole batch is merged
+    // (resolvePendingRelations).
+    for (const UnresolvedRelation& link : staged.unresolvedRelations) {
+        if (auto it = stagingToLive.find(link.source.index()); it != stagingToLive.end() && link.relation != kRelationInSector) {
+            pendingRelations_.push_back(UnresolvedRelation{it->second, link.relation, link.targetPersistentId});
+        }
+    }
+
     return static_cast<uint32_t>(mergedPairs.size());
+}
+
+// Makes the pending relations whose target is now in `world`, and forgets those that no longer mean
+// anything: their source is gone, or it was given another target of an exclusive relation since.
+void SectorStreamer::resolvePendingRelations(World& world, const EntityRemapContext* globalRemap) {
+    std::erase_if(pendingRelations_, [&world](const UnresolvedRelation& link) {
+        return !world.isAlive(link.source) ||
+               (world.relations().policy(link.relation).exclusive &&
+                !world.relations().targets(link.source, link.relation).empty());
+    });
+    if (pendingRelations_.empty()) {
+        return;
+    }
+
+    std::unordered_map<uint64_t, EntityId> targets;
+    size_t missing = 0u;
+    for (const UnresolvedRelation& link : pendingRelations_) {
+        const auto [it, isNew] = targets.try_emplace(link.targetPersistentId, EntityId::null());
+        if (isNew) {
+            if (globalRemap != nullptr) {
+                const EntityId known = globalRemap->findEntity(link.targetPersistentId);
+                it->second = world.isAlive(known) ? known : EntityId::null();
+            }
+            missing += it->second.isValid() ? 0u : 1u;
+        }
+    }
+    // The others by the PersistentId of the live entities: one pass over that column.
+    const ComponentId idColumn = componentIdOf<PersistentId>();
+    for (const auto& archetype : world.archetypes()) {
+        const uint32_t column = missing != 0u ? archetype->findDataColumn(idColumn) : UINT32_MAX;
+        if (column == UINT32_MAX) {
+            continue;
+        }
+        for (uint32_t c = 0u; c < archetype->chunkCount() && missing != 0u; ++c) {
+            const Chunk& chunk = archetype->chunks()[c];
+            const auto* ids = static_cast<const PersistentId*>(std::as_const(*archetype).columnPtr(c, column));
+            for (uint32_t row = 0u; row < chunk.count; ++row) {
+                if (auto it = targets.find(ids[row].uuid); it != targets.end() && !it->second.isValid()) {
+                    it->second = world.currentEntity(chunk.entities()[row].index());
+                    --missing;
+                }
+            }
+        }
+    }
+    std::erase_if(pendingRelations_, [&](const UnresolvedRelation& link) {
+        const EntityId target = targets.at(link.targetPersistentId);
+        if (!target.isValid()) {
+            return false;
+        }
+        (void)world.addRelation(link.source, link.relation, target);
+        return true;
+    });
 }
 
 Expected<uint32_t> SectorStreamer::mergeReadySectors(
@@ -343,6 +422,10 @@ Expected<uint32_t> SectorStreamer::mergeReadySectors(
     EntityRemapContext batchRemap;
     EntityRemapContext& remap = globalRemap != nullptr ? *globalRemap : batchRemap;
     std::vector<EntityId> mergedEntities;
+    if (pendingContentId_ != targetWorld.contentId()) {
+        pendingRelations_.clear(); // their sources went with the former content
+        pendingContentId_ = targetWorld.contentId();
+    }
 
     uint32_t totalMerged = 0u;
     Status firstError = Status::success();
@@ -358,6 +441,10 @@ Expected<uint32_t> SectorStreamer::mergeReadySectors(
             continue;
         }
         totalMerged += res.value();
+    }
+
+    if (!mergedEntities.empty()) {
+        resolvePendingRelations(targetWorld, globalRemap);
     }
 
     // Pass 3: the EntityRef fields, once every sector of the batch is in the world: a reference to
@@ -397,7 +484,32 @@ Expected<uint32_t> SectorStreamer::unloadSector(
             return st;
         }
     }
-    return sectors.unloadSector(world, coord, true);
+    // Relations of entities that stay, to entities that leave: the world removes them with their
+    // target, and they are made again when it comes back.
+    std::vector<UnresolvedRelation> waiting;
+    const std::vector<EntityId> leaving = sectors.hierarchiesOfSector(world, coord);
+    for (const EntityId target : leaving) {
+        uint64_t name = globalRemap != nullptr ? globalRemap->findPersistentId(target) : 0ULL;
+        if (const auto* id = world.get<PersistentId>(target); name == 0ULL && id != nullptr) {
+            name = id->uuid;
+        }
+        if (name == 0ULL) {
+            continue;
+        }
+        for (const auto& edge : world.relations().allIncoming(target)) {
+            if (world.relations().policy(edge.relation).onDeleteTarget == OnDeleteTarget::Remove) {
+                waiting.push_back(UnresolvedRelation{edge.source, edge.relation, name});
+            }
+        }
+    }
+    const uint32_t count = sectors.unloadSector(world, coord, true);
+    if (pendingContentId_ != world.contentId()) {
+        pendingRelations_.clear();
+        pendingContentId_ = world.contentId();
+    }
+    pendingRelations_.insert(pendingRelations_.end(), waiting.begin(), waiting.end());
+    std::erase_if(pendingRelations_, [&world](const UnresolvedRelation& link) { return !world.isAlive(link.source); });
+    return count;
 }
 
 } // namespace cyorbe

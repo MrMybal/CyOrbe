@@ -41,6 +41,8 @@ Construisez `SectorStreamer` avec un registre et un `ISectorStorageBackend`. `Di
 3. Interrogez `isSectorReady`, ou utilisez `waitAll()` lorsqu'un blocage convient.
 4. Appelez `mergeReadySectors(targetWorld, sectors, remap)` à un point sûr sur le thread propriétaire du monde et vérifiez le résultat. Tous les secteurs prêts sont fusionnés ; une erreur désigne le premier secteur en échec.
 
+Les relations qui sortent d'un secteur, comme le lien d'une instance vers son prefab, ont besoin d'un nom pour leur cible : un composant `PersistentId`, ou un contexte de correspondance conservé pendant toute la session. Sans l'un ni l'autre, `saveSector` rend une erreur et n'écrit rien. Une relation dont la cible n'est pas encore chargée attend dans `pendingRelations()`.
+
 Les références entre entités d'un même lot fusionné se résolvent seules ; passez un contexte de remappage partagé, où les entités vivantes sont liées, quand des références sortent du lot. Le coût de fusion dépend de la charge et du matériel ; l'analyse asynchrone ne supprime pas le coût d'insertion dans le monde actif.
 
 ## Réplication et rollback {#replication}

@@ -67,6 +67,9 @@ public:
 
     /// Serializes the hierarchies of `coord` (SectorManager::hierarchiesOfSector: its roots and all
     /// their descendants) to the storage backend: what unloadSector() takes out of the world.
+    /// A relation that leaves the sector (InstanceOf always does) is saved with the id of its target:
+    /// its PersistentId, or the one `globalRemap` gives it. InvalidState, and nothing is written, when
+    /// the target has neither: no later load could find it.
     [[nodiscard]] Status saveSector(
         const World& world,
         const SectorManager& sectors,
@@ -102,12 +105,16 @@ public:
     /// batch only, and a reference that leaves it is left null with its persistent id -- it used
     /// to keep the index the entity had in the staging world, which names another entity, or
     /// none, in the target world.
+    /// A relation that leaves its sector is made with the live entity that `globalRemap` or a
+    /// PersistentId names; while there is none, it waits in pendingRelations().
     [[nodiscard]] Expected<uint32_t> mergeReadySectors(
         World& targetWorld,
         SectorManager& sectors,
         EntityRemapContext* globalRemap = nullptr);
 
-    /// Unloads a sector from `world`, optionally saving it to the backend first.
+    /// Unloads a sector from `world`, optionally saving it to the backend first. The relations that
+    /// entities of other sectors have to one that leaves wait for its return in pendingRelations(),
+    /// when it has a PersistentId or `globalRemap` names it.
     [[nodiscard]] Expected<uint32_t> unloadSector(
         World& world,
         SectorManager& sectors,
@@ -115,11 +122,17 @@ public:
         bool saveBeforeUnload = false,
         EntityRemapContext* globalRemap = nullptr);
 
+    /// The relations that wait for their target: of merged entities, to an entity that is not in the
+    /// world yet; of entities that stayed, to one that left with its sector. Each is made when its
+    /// target arrives, and saved with its source until then.
+    [[nodiscard]] std::span<const UnresolvedRelation> pendingRelations() const noexcept { return pendingRelations_; }
+
 private:
     struct StagedSector {
         cyskalyr::SectorCoord coord{};
         std::unique_ptr<World> stagingWorld;
         EntityRemapContext stagingRemap;
+        std::vector<UnresolvedRelation> unresolvedRelations; ///< of the staging entities
         Status status{Status::success()};
     };
 
@@ -130,12 +143,16 @@ private:
         EntityRemapContext& remap,
         std::vector<EntityId>& mergedEntities);
 
+    void resolvePendingRelations(World& world, const EntityRemapContext* globalRemap);
+
     const PersistenceRegistry* registry_{nullptr};
     ISectorStorageBackend* backend_{nullptr};
 
     mutable std::mutex mutex_;
     std::unordered_map<cyskalyr::SectorCoord, std::future<StagedSector>, SectorCoordHash> inFlight_;
     BackgroundRunner runner_;
+    std::vector<UnresolvedRelation> pendingRelations_;
+    uint64_t pendingContentId_{0}; ///< World::contentId() of the world their sources are in
     std::vector<std::future<void>> loaders_; ///< CyOrbe's own loading threads (no runner), joined
 };
 

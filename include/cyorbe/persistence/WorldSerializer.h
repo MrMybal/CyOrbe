@@ -393,6 +393,22 @@ private:
     cykive::MigrationRegistry migrations_;
 };
 
+/// A relation read from a document whose target is not in the world (nor in the table of ids given
+/// to the load): the source, alive, and the persistent id the target had when it was saved.
+struct UnresolvedRelation {
+    EntityId source{EntityId::null()};
+    RelationId relation{kInvalidRelationId};
+    uint64_t targetPersistentId{0};
+};
+
+/// A relation a save left out, because nothing names its target in the document: it is not saved
+/// with the source, it has no PersistentId, and no EntityRemapContext was given.
+struct UnsavedRelation {
+    EntityId source{EntityId::null()};
+    RelationId relation{kInvalidRelationId};
+    EntityId target{EntityId::null()};
+};
+
 struct WorldSaveOptions {
     bool embedSchema{true};
     bool deterministic{true};
@@ -404,6 +420,11 @@ struct WorldSaveOptions {
     /// is. Saving a sector of fifty entities with a filter alone went through every slot of the
     /// world.
     std::span<const EntityId> entities{};
+    /// Relations of the saved entities whose target is not in the world for now (what a load gave in
+    /// WorldLoadOptions::unresolvedRelations): written with the others, so that they are not lost.
+    std::span<const UnresolvedRelation> unresolvedRelations{};
+    /// Receives the relations that are left out (see UnsavedRelation).
+    std::vector<UnsavedRelation>* unsavedRelations{nullptr};
 };
 
 struct WorldLoadOptions {
@@ -411,6 +432,9 @@ struct WorldLoadOptions {
     cykive::ICompressionCodec* compression{nullptr};
     cykive::ReadLimits limits{};
     bool allowJsonComments{true};
+    /// Receives the relations whose target is not in the world. Without this list nothing says
+    /// that they were left out.
+    std::vector<UnresolvedRelation>* unresolvedRelations{nullptr};
 };
 
 /// Complete binary (.cykive) and JSON world/scene serializer with automatic EntityRef remapping

@@ -41,6 +41,8 @@ Construct `SectorStreamer` with a registry and an `ISectorStorageBackend`. `Disk
 3. Poll `isSectorReady`, or use `waitAll()` when blocking is appropriate.
 4. Call `mergeReadySectors(targetWorld, sectors, remap)` at a safe point on the world-owning thread and check the result. Every ready sector is merged; an error names the first sector that failed.
 
+Relations that leave a sector, such as the link of an instance to its prefab, need a name for their target: a `PersistentId` component, or a remapping context that you keep for the whole session. Without either, `saveSector` returns an error and writes nothing. A relation whose target is not loaded yet waits in `pendingRelations()` until it is.
+
 References between the entities of one merged batch resolve on their own; pass a shared remapping context, with the live entities bound in it, when references leave the batch. Merge time depends on workload and hardware; asynchronous parsing does not remove the live-world merge cost.
 
 ## Replication and rollback {#replication}

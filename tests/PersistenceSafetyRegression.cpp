@@ -212,6 +212,159 @@ void testRollbackThatCannotRestoreSaysSo() {
     }
 }
 
+constexpr cyskalyr::SectorCoord kSectorA{0, 0, 0};
+constexpr cyskalyr::SectorCoord kSectorB{1, 0, 0};
+
+cyorbe::PersistenceRegistry makeSaveRegistry() {
+    cyorbe::PersistenceRegistry registry;
+    registry.registerComponent<Life>();
+    registry.registerComponent<Title>();
+    return registry;
+}
+
+// The one live entity with this many points, or null.
+cyorbe::EntityId findByPoints(cyorbe::World& world, int32_t points) {
+    cyorbe::EntityId found = cyorbe::EntityId::null();
+    world.query<cyorbe::Read<Life>>().without<cyorbe::PrefabTag>().each([&](cyorbe::EntityId e, const Life& life) {
+        if (life.points == points) {
+            CHECK(!found.isValid());
+            found = e;
+        }
+    });
+    return found;
+}
+
+struct SectorScene {
+    explicit SectorScene(bool withIds) {
+        prefab = world.createPrefab();
+        world.add<Life>(prefab, 500);
+        instance = world.instantiatePrefab(prefab);
+        world.set<Life>(instance, Life{1});
+        neighbour = world.createEntity();
+        world.add<Life>(neighbour, 2);
+        if (withIds) {
+            world.add<cyorbe::PersistentId>(prefab, 9000u);
+            world.add<cyorbe::PersistentId>(neighbour, 9002u);
+        }
+        CHECK(sectors.assignEntity(world, instance, kSectorA));
+        CHECK(sectors.assignEntity(world, neighbour, kSectorB));
+        CHECK(world.addRelation<Owns>(instance, neighbour));
+    }
+
+    // The instance is linked to the prefab and to the neighbour, as at the start.
+    void checkLinks() {
+        const auto a = findByPoints(world, 1);
+        const auto b = findByPoints(world, 2);
+        CHECK(a.isValid() && b.isValid());
+        CHECK(world.prefabOf(a) == prefab);
+        const auto owned = world.relations().targets(a, Owns::id);
+        CHECK(owned.size() == 1u && owned[0] == b);
+    }
+
+    cyorbe::PersistenceRegistry registry = makeSaveRegistry();
+    cyorbe::MemorySectorStorage storage;
+    cyorbe::SectorStreamer streamer{registry, storage};
+    cyorbe::World world;
+    cyorbe::SectorManager sectors{1000.0};
+    cyorbe::EntityId prefab, instance, neighbour;
+};
+
+// B5: relations that leave their sector (InstanceOf always does) come back, both sectors reloaded.
+void testSectorRelationsThatLeaveTheSector() {
+    for (const bool withIds : {true, false}) {
+        SectorScene s(withIds);
+        cyorbe::EntityRemapContext table; // the ids of what has none
+        cyorbe::EntityRemapContext* remap = withIds ? nullptr : &table;
+        for (int round = 0; round < 2; ++round) { // the second save must not lose them either
+            CHECK(s.streamer.unloadSector(s.world, s.sectors, kSectorA, true, remap).ok());
+            CHECK(s.streamer.unloadSector(s.world, s.sectors, kSectorB, true, remap).ok());
+            CHECK(s.world.entityCount() == 1u); // the prefab
+            s.streamer.requestLoadSector(kSectorA);
+            s.streamer.requestLoadSector(kSectorB);
+            s.streamer.waitAll();
+            CHECK(s.streamer.mergeReadySectors(s.world, s.sectors, remap).ok());
+            s.checkLinks();
+            CHECK(s.streamer.pendingRelations().empty());
+        }
+    }
+}
+
+// B5: the target arrives in a later merge than the source, and the source is saved in between.
+void testSectorRelationsToASectorLoadedLater() {
+    SectorScene s(true);
+    CHECK(s.streamer.unloadSector(s.world, s.sectors, kSectorA, true).ok());
+    CHECK(s.streamer.unloadSector(s.world, s.sectors, kSectorB, true).ok());
+    const auto load = [&](cyskalyr::SectorCoord coord) {
+        s.streamer.requestLoadSector(coord);
+        s.streamer.waitAll();
+        CHECK(s.streamer.mergeReadySectors(s.world, s.sectors).ok());
+    };
+    load(kSectorA);
+    CHECK(s.world.prefabOf(findByPoints(s.world, 1)) == s.prefab);
+    CHECK(s.streamer.pendingRelations().size() == 1u);
+    if (!s.streamer.pendingRelations().empty()) {
+        const auto& waiting = s.streamer.pendingRelations().front();
+        CHECK(waiting.source == findByPoints(s.world, 1) && waiting.relation == Owns::id && waiting.targetPersistentId == 9002u);
+    }
+    CHECK(s.streamer.unloadSector(s.world, s.sectors, kSectorA, true).ok()); // saved without its neighbour
+    CHECK(s.streamer.pendingRelations().empty());
+    load(kSectorA);
+    load(kSectorB);
+    s.checkLinks();
+
+    // Only the neighbour leaves and comes back.
+    CHECK(s.streamer.unloadSector(s.world, s.sectors, kSectorB, true).ok());
+    CHECK(s.world.relations().targets(findByPoints(s.world, 1), Owns::id).empty());
+    load(kSectorB);
+    s.checkLinks();
+}
+
+// B5: a relation to an entity that no later load could name is not lost without a word.
+void testSectorSaveRefusesWhatItCannotName() {
+    SectorScene s(false);
+    CHECK(!s.streamer.unloadSector(s.world, s.sectors, kSectorA, true).ok()); // no ids, no table
+    CHECK(s.world.isAlive(s.instance));
+    CHECK(!s.storage.exists(kSectorA));
+    s.checkLinks();
+}
+
+// B5, the serializer: relations whose target is not saved, or not there at load, are reported.
+void testSerializerReportsRelationsThatLeaveTheDocument() {
+    SectorScene s(true);
+    const auto orphan = s.world.createEntity(); // no id
+    CHECK(s.world.addRelation<cyorbe::ChildOf>(s.instance, orphan));
+    const cyorbe::WorldSerializer serializer(s.registry);
+    const std::vector<cyorbe::EntityId> only{s.instance};
+    for (const bool json : {false, true}) {
+        std::vector<cyorbe::UnsavedRelation> unsaved;
+        cyorbe::WorldSaveOptions save{};
+        save.entities = only;
+        save.unsavedRelations = &unsaved;
+        std::vector<cyorbe::UnresolvedRelation> unresolved;
+        cyorbe::WorldLoadOptions load{};
+        load.unresolvedRelations = &unresolved;
+        cyorbe::World copy;
+        if (json) {
+            const auto text = serializer.saveJson(s.world, save);
+            CHECK(text.ok() && serializer.loadJson(text.value(), copy, load).ok());
+        } else {
+            const auto bytes = serializer.saveBinary(s.world, save);
+            CHECK(bytes.ok() && serializer.loadBinary(bytes.value(), copy, load).ok());
+        }
+        // InSector too: the sector entity has no id.
+        CHECK(unsaved.size() == 2u);
+        for (const auto& link : unsaved) {
+            CHECK(link.source == s.instance && (link.target == orphan || link.relation == cyorbe::kRelationInSector));
+        }
+        CHECK(unresolved.size() == 2u);
+        for (const auto& link : unresolved) {
+            CHECK(copy.isAlive(link.source));
+            CHECK((link.relation == cyorbe::kRelationInstanceOf && link.targetPersistentId == 9000u) ||
+                  (link.relation == Owns::id && link.targetPersistentId == 9002u));
+        }
+    }
+}
+
 struct TestCase {
     const char* name;
     void (*run)();
@@ -222,6 +375,10 @@ constexpr TestCase kCases[] = {
     {"B4-attached", testRollbackKeepsEntitiesAttachedToNewerOnes},
     {"B4-state", testRollbackRestoresFlagsRelationsAndOverrides},
     {"B4-refused", testRollbackThatCannotRestoreSaysSo},
+    {"B5-reload", testSectorRelationsThatLeaveTheSector},
+    {"B5-later", testSectorRelationsToASectorLoadedLater},
+    {"B5-unnamed", testSectorSaveRefusesWhatItCannotName},
+    {"B5-serializer", testSerializerReportsRelationsThatLeaveTheDocument},
 };
 
 } // namespace
