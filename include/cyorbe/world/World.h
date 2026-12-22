@@ -55,7 +55,49 @@ public:
     [[nodiscard]] uint32_t entityCount() const noexcept { return entities_.aliveCount(); }
     [[nodiscard]] uint32_t entitySlotCount() const noexcept { return entities_.slotCount(); }
     void reserveEntities(uint32_t capacity);
+    /// Empties the world: it is then as a new one, and gives the same ids in the same order.
+    ///
+    /// Generations start again at 1, on purpose. stateHash64() hashes the id of every entity; if
+    /// clear() moved the generations on, a world emptied then loaded would not hash as the same world
+    /// loaded into a new World, and two machines would no longer agree. The price: an EntityId kept
+    /// from before clear() may name an entity created after it. Whoever keeps ids outside the world
+    /// drops them when it is cleared (a load does clear it): contentId() has changed.
     void clear();
+
+    /// All a world holds (entities, components, relations, prefabs, observers, tick), set aside by
+    /// takeContent(). Its components are described by the registry of the world it comes from: it goes
+    /// back to that world, or is destroyed before it, and no component type is unregistered in
+    /// between. Destroying it calls no observer, as clear().
+    class Content {
+    public:
+        Content(Content&&) = default;
+        Content& operator=(Content&&) = delete;
+        Content(const Content&) = delete;
+        Content& operator=(const Content&) = delete;
+        ~Content();
+
+    private:
+        friend class World;
+        Content() = default;
+
+        EntityPool entities;
+        EntityIndex entityIndex;
+        std::vector<std::unique_ptr<Archetype>> archetypes;
+        std::unordered_map<ArchetypeSignature, Archetype*, ArchetypeSignatureHash> archetypeMap;
+        Archetype* emptyArchetype{nullptr};
+        RelationStore relations;
+        Hierarchy hierarchy;
+        PrefabManager prefabs;
+        ObserverRegistry observers;
+        uint64_t currentTick{1};
+        uint64_t contentId{0};
+    };
+    /// Sets the content aside, nothing copied, and leaves the world as clear() does. For a load that
+    /// may be refused once the world was filled: putContent() then brings the world back exactly as it
+    /// was, ids, generations, observers and contentId() included. Neither from a callback.
+    [[nodiscard]] Content takeContent();
+    /// Replaces what the world holds by what takeContent() of this world gave.
+    void putContent(Content&& content);
 
     [[nodiscard]] EntityFlag getFlags(EntityId entity) const noexcept { return entities_.getFlags(entity); }
     bool setFlag(EntityId entity, EntityFlag flag) noexcept { return entities_.setFlag(entity, flag); }
@@ -65,6 +107,11 @@ public:
     // -------------------------------------------------------------------------
     // Component registration
     // -------------------------------------------------------------------------
+    /// Forgets a component type, so that code compiled again (a module replaced while the host runs)
+    /// can register the same name with another layout. Refused (false) while an archetype of the world
+    /// still holds the type, even an empty one: clear() the world first. Before the code is unloaded.
+    bool unregisterComponent(ComponentId id);
+
     template <typename T>
     const TypeInfo& registerComponent() {
         return registry_.registerComponent<T>();

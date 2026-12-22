@@ -1,6 +1,7 @@
 #include "cyorbe/storage/Relations.h"
 
 #include <algorithm>
+#include <utility>
 
 namespace cyorbe {
 
@@ -41,6 +42,15 @@ void RelationStore::clear() {
     outgoingRelations_.clear();
     incomingRelations_.clear();
     ++hierarchyVersion_;
+}
+
+RelationStore RelationStore::takeEdges() {
+    RelationStore taken = std::move(*this);
+    policies_ = taken.policies_;
+    defaultPolicy_ = taken.defaultPolicy_;
+    hierarchyVersion_ = taken.hierarchyVersion_;
+    clear(); // whatever the moves left; the hierarchy version goes on from the one taken
+    return taken;
 }
 
 void RelationStore::registerRelation(RelationId id, RelationPolicy policy) {

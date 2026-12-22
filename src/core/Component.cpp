@@ -130,6 +130,19 @@ const TypeInfo* ComponentRegistry::findByName(std::string_view name) const noexc
     return nullptr;
 }
 
+bool ComponentRegistry::unregisterComponent(ComponentId id) {
+    const auto it = types_.find(id);
+    if (it == types_.end()) {
+        return false;
+    }
+    if (const auto named = nameToId_.find(it->second.name); named != nameToId_.end() && named->second == id) {
+        nameToId_.erase(named);
+    }
+    std::erase_if(typeIndexToId_, [id](const auto& typed) { return typed.second == id; });
+    types_.erase(it);
+    return true;
+}
+
 void ComponentRegistry::clear() {
     types_.clear();
     typeIndexToId_.clear();

@@ -106,6 +106,10 @@ public:
 
     void clear();
 
+    /// Gives away every edge and is left as after clear(): its policies, no edge. The store returned
+    /// has the same policies. For World::takeContent().
+    [[nodiscard]] RelationStore takeEdges();
+
     void registerRelation(RelationId id, RelationPolicy policy);
     [[nodiscard]] const RelationPolicy& policy(RelationId id) const noexcept;
 

@@ -116,6 +116,14 @@ public:
     void addRelation(CommandSortKey key, DeferredEntity source, RelationId rel, EntityId target);
     void removeRelation(CommandSortKey key, EntityId source, RelationId rel, EntityId target);
 
+    /// Forgets the descriptions of the component types seen so far: their functions are in code that is
+    /// about to be unloaded. Nothing happens while commands are waiting, which use them.
+    void forgetTypes() noexcept {
+        if (commands_.empty()) {
+            cachedTypes_.clear();
+        }
+    }
+
     [[nodiscard]] size_t commandCount() const noexcept { return commands_.size(); }
     [[nodiscard]] bool empty() const noexcept { return commands_.empty(); }
     [[nodiscard]] uint32_t workerIndex() const noexcept { return workerIdx_; }
@@ -177,6 +185,12 @@ public:
     explicit CommandBufferSet(uint32_t workerCount = 1u);
 
     void resize(uint32_t workerCount);
+    /// ThreadCommandBuffer::forgetTypes for all: before the code of a component type is unloaded.
+    void forgetTypes() noexcept {
+        for (const auto& buffer : buffers_) {
+            buffer->forgetTypes();
+        }
+    }
     [[nodiscard]] uint32_t workerCount() const noexcept {
         return static_cast<uint32_t>(buffers_.size());
     }

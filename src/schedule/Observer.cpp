@@ -14,6 +14,12 @@ void ObserverRegistry::clear() {
     deferred_ = false;
 }
 
+void ObserverRegistry::restore(ObserverRegistry&& other) {
+    const ObserverHandle next = std::max(nextHandle_, other.nextHandle_);
+    *this = std::move(other);
+    nextHandle_ = next;
+}
+
 ObserverHandle ObserverRegistry::subscribeRaw(ObserverEvent event, ComponentId compId,
                                               RawCallback callback) {
     if (!callback) {

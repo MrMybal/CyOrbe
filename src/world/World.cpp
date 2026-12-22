@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstring>
 #include <new>
+#include <utility>
 
 namespace cyorbe {
 
@@ -99,6 +100,70 @@ void World::clear() {
     currentTick_ = 1u;
     contentId_ = nextContentId();
     emptyArchetype_ = getOrCreateArchetype(ArchetypeSignature{});
+}
+
+World::Content::~Content() {
+    // The blocks are plain aligned allocations: any pool frees them.
+    ChunkPool pool;
+    for (auto& arch : archetypes) {
+        arch->destroyAll(pool);
+    }
+}
+
+World::Content World::takeContent() {
+    CYORBE_TRACE_SCOPE("CyOrbe.World.TakeContent");
+    Content content;
+    content.entities = std::move(entities_);
+    content.entityIndex = std::move(entityIndex_);
+    content.archetypes.swap(archetypes_);
+    content.archetypeMap.swap(archetypeMap_);
+    content.emptyArchetype = emptyArchetype_;
+    content.relations = relations_.takeEdges();
+    content.hierarchy = std::move(hierarchy_);
+    content.prefabs = std::move(prefabs_);
+    content.observers = observers_; // copied: the handles this world gives go on from the same number
+    content.currentTick = currentTick_;
+    content.contentId = contentId_;
+
+    // What a move leaves is not specified (and the plain counters keep their value).
+    hierarchy_ = Hierarchy{};
+    clear();
+    return content;
+}
+
+void World::putContent(Content&& content) {
+    CYORBE_TRACE_SCOPE("CyOrbe.World.PutContent");
+    clear();
+    entities_ = std::move(content.entities);
+    entityIndex_ = std::move(content.entityIndex);
+    // Swapped: `content` leaves with the empty archetype clear() made, and frees it.
+    archetypes_.swap(content.archetypes);
+    archetypeMap_.swap(content.archetypeMap);
+    std::swap(emptyArchetype_, content.emptyArchetype);
+    relations_ = std::move(content.relations);
+    hierarchy_ = std::move(content.hierarchy);
+    prefabs_ = std::move(content.prefabs);
+    observers_.restore(std::move(content.observers));
+    currentTick_ = content.currentTick;
+    contentId_ = content.contentId;
+    queryCache_.clear(); // it named the archetypes that just left
+}
+
+bool World::unregisterComponent(ComponentId id) {
+    for (const auto& arch : archetypes_) {
+        if (arch->hasComponent(id)) {
+            return false;
+        }
+    }
+    const TypeInfo* info = registry_.find(id);
+    if (info == nullptr) {
+        return false;
+    }
+    if (info->cppType != nullptr) {
+        discardSlots_.erase(std::type_index(*info->cppType)); // a value of the type, and its destructor
+    }
+    queryCache_.clear();
+    return registry_.unregisterComponent(id);
 }
 
 void World::setCurrentTick(uint64_t tick) noexcept {

@@ -373,6 +373,11 @@ public:
     [[nodiscard]] const TypeInfo* findByName(std::string_view name) const noexcept;
     [[nodiscard]] size_t count() const noexcept { return types_.size(); }
 
+    /// Forgets one type, under its id, its name and its C++ type. False when it was not registered.
+    /// Whoever calls it makes sure that no storage still uses the type (World::unregisterComponent
+    /// does), and calls it while the code of the type is still loaded.
+    bool unregisterComponent(ComponentId id);
+
     void clear();
 
 private:

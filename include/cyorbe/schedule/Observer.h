@@ -31,6 +31,10 @@ public:
 
     void clear();
 
+    /// Takes the observers of `other`, a copy made earlier of this registry. The handles given since
+    /// are not given again: one that was kept names nothing, instead of the observer of someone else.
+    void restore(ObserverRegistry&& other);
+
     ObserverHandle subscribeRaw(ObserverEvent event, ComponentId compId, RawCallback callback);
     bool unsubscribe(ObserverHandle handle);
 

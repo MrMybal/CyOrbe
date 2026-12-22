@@ -680,6 +680,109 @@ void testBatchesAlwaysEnd() {
     CHECK(done.load() == expected);
 }
 
+// A1: the content of a world is set aside and put back as it was.
+void testContentIsSetAside() {
+    cyorbe::World world;
+    int added = 0;
+    world.onAdd<Bar>([&](cyorbe::World&, cyorbe::EntityId, Bar&) { ++added; });
+    const auto gone = world.createEntity();
+    const auto prefab = world.createPrefab();
+    world.add<Bar>(prefab, 1);
+    world.add<Name>(prefab, Name{longText(1)});
+    const auto instance = world.instantiatePrefab(prefab);
+    world.set<Bar>(instance, Bar{5});
+    const auto parent = world.createEntity();
+    cyorbe::LocalTransform local{};
+    local.translation.x = 2.0;
+    world.add<cyorbe::LocalTransform>(parent, local);
+    world.add<cyorbe::LocalTransform>(instance, local);
+    world.add<cyorbe::WorldTransform>(instance);
+    world.addRelation<cyorbe::ChildOf>(instance, parent);
+    world.destroyEntity(gone);
+    world.setCurrentTick(42u);
+    world.propagateTransforms();
+    const uint64_t hash = world.stateHash64();
+    const uint64_t contentId = world.contentId();
+    const int addedBefore = added;
+
+    {
+        cyorbe::World::Content aside = world.takeContent();
+        CHECK(world.entityCount() == 0u && world.currentTick() == 1u && world.contentId() != contentId);
+        CHECK(world.stateHash64() == cyorbe::World{}.stateHash64());
+        const auto e = world.createEntity();
+        world.add<Name>(e, Name{longText(2)});
+        world.add<Bar>(e, 9); // its observer is aside
+        CHECK(added == addedBefore && world.query<cyorbe::Read<Bar>>().count() == 1u);
+        const auto handle = world.onAdd<Bar>([](cyorbe::World&, cyorbe::EntityId, Bar&) {});
+        world.putContent(std::move(aside));
+        const auto later = world.onAdd<Bar>([](cyorbe::World&, cyorbe::EntityId, Bar&) {});
+        CHECK(later != handle && !world.removeObserver(handle) && world.removeObserver(later));
+    }
+    CHECK(world.stateHash64() == hash && world.contentId() == contentId && world.currentTick() == 42u);
+    CHECK(world.isAlive(prefab) && world.isAlive(instance) && !world.isAlive(gone));
+    CHECK(world.get<Name>(instance)->text == longText(1));
+    CHECK(world.query<cyorbe::Read<Bar>>().count() == 2u);
+    CHECK(world.prefabs().isOverridden(instance, cyorbe::componentIdOf<Bar>()));
+    world.add<cyorbe::WorldTransform>(parent);
+    world.propagateTransforms();
+    CHECK(world.get<cyorbe::WorldTransform>(instance)->translation.x == 4.0);
+    world.add<Bar>(world.createEntity(), 1);
+    CHECK(added == addedBefore + 1);
+
+    // Never put back: destroyed with what it holds, without a word to the observers.
+    world.onRemove<Name>([](cyorbe::World&, cyorbe::EntityId, const Name&) { CHECK(false); });
+    (void)world.takeContent();
+    CHECK(world.entityCount() == 0u);
+}
+
+// A1: a component type is forgotten, and its name can be another type's: a module compiled again.
+void testTypeIsForgotten() {
+    cyorbe::World world;
+    const cyorbe::ComponentId id = cyorbe::componentIdOf<Data>();
+    CHECK(!world.unregisterComponent(id)); // never registered
+    const auto e = world.createEntity();
+    world.add<Data>(e, 1.0f);
+    world.add<Data>(cyorbe::EntityId{}, 1.0f); // the slot for entities that are not alive has a value
+    CHECK(!world.unregisterComponent(id));     // in use
+    world.clear();
+    CHECK(world.unregisterComponent(id));
+    CHECK(world.registry().find(id) == nullptr && world.registry().findByName(cyorbe::componentNameOf<Data>()) == nullptr);
+    const auto f = world.createEntity();
+    addOtherData(world, f); // the type of that name in the other file: 64 bytes instead of 4
+    CHECK(seesOtherData(world, f) && !world.has<Data>(f));
+}
+
+// A1: a system is taken out; the ids and the order of the others do not change.
+void testSystemIsRemoved() {
+    cyorbe::World world;
+    cyorbe::Scheduler scheduler;
+    cyorbe::InlineJobSystem jobs;
+    std::string ran;
+    const auto captured = std::make_shared<int>(0);
+    const auto add = [&](char name) {
+        return scheduler.addSystem(std::string(1, name)).exclusive().run([&ran, name, captured](cyorbe::SystemContext&) {
+            ran += name;
+        });
+    };
+    const uint32_t a = add('a'), b = add('b'), c = add('c');
+    scheduler.run(world, jobs);
+    CHECK(ran == "abc" && captured.use_count() == 4);
+    CHECK(scheduler.removeSystem(b));
+    CHECK(captured.use_count() == 3); // what the callback held goes with it
+    CHECK(!scheduler.removeSystem(b) && !scheduler.removeSystem(99u));
+    CHECK(scheduler.activeSystemCount() == 2u && scheduler.systemCount() == 3u);
+    ran.clear();
+    scheduler.run(world, jobs);
+    CHECK(ran == "ac");
+    const uint32_t d = add('d');
+    CHECK(a == 0u && c == 2u && d == 3u);
+    ran.clear();
+    scheduler.run(world, jobs);
+    CHECK(ran == "acd");
+    scheduler.clear();
+    CHECK(scheduler.activeSystemCount() == 0u && captured.use_count() == 1);
+}
+
 // B10: two types under one name in one world stop the program with a message. Run one by one
 // (--expect-panic), each ends in the handler.
 void panicOnAdd() {
@@ -732,6 +835,9 @@ constexpr TestCase kCases[] = {
     {"B14-traits", testStateHashOfTheTraits},
     {"O1-idle", testIdleWorkersSleep},
     {"O1-batches", testBatchesAlwaysEnd},
+    {"A1-content", testContentIsSetAside},
+    {"A1-type", testTypeIsForgotten},
+    {"A1-system", testSystemIsRemoved},
 };
 
 constexpr TestCase kPanics[] = {

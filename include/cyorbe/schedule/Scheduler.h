@@ -104,6 +104,13 @@ public:
     SystemBuilder addSystem(std::string_view name, Phase phase = Phase::Update);
     uint32_t registerSystem(SystemDesc desc);
 
+    /// Takes a system out: the code that registered it is going away. The other systems keep their
+    /// order id, and the next one registered gets a new id: the order of the commands of the systems
+    /// that stay does not change. False for an unknown or removed id. Not from a running system.
+    bool removeSystem(uint32_t orderId);
+    /// Systems registered and not removed.
+    [[nodiscard]] size_t activeSystemCount() const noexcept { return systems_.size() - removedCount_; }
+
     /// Rebuilds the Read/Write dependency DAG into parallel stages for every phase.
     void compile();
 
@@ -117,6 +124,7 @@ public:
     void runPhase(Phase phase, World& world, IJobSystem& jobSystem, double deltaTime = 0.0);
 
     /// Introspection for DAG verification & debugging.
+    /// systemCount() counts the removed ones too: order ids go from 0 to systemCount() - 1.
     [[nodiscard]] size_t systemCount() const noexcept { return systems_.size(); }
     [[nodiscard]] size_t stageCount(Phase phase) const noexcept;
     [[nodiscard]] const std::vector<std::vector<uint32_t>>& stages(Phase phase) const noexcept;
@@ -129,6 +137,7 @@ private:
         uint32_t orderId{0};
         SystemDesc desc{};
         uint64_t lastRunTick{0};
+        bool removed{false}; ///< Kept in its slot, so that order ids stay indices.
     };
 
     static constexpr size_t kPhaseCount = static_cast<size_t>(Phase::Count);
@@ -136,6 +145,7 @@ private:
     std::vector<RegisteredSystem> systems_;
     std::array<std::vector<std::vector<uint32_t>>, kPhaseCount> phaseStages_;
     CommandBufferSet commandBuffers_{1u};
+    size_t removedCount_{0};
     uint64_t contentId_{0}; ///< The content the lastRunTick of the systems belong to.
     bool dirty_{true};
 };

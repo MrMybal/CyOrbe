@@ -59,7 +59,7 @@ Scheduler::SystemBuilder Scheduler::addSystem(std::string_view name, Phase phase
 uint32_t Scheduler::registerSystem(SystemDesc desc) {
     desc.access.canonicalize();
     const uint32_t id = static_cast<uint32_t>(systems_.size());
-    systems_.push_back(RegisteredSystem{id, std::move(desc), 0u});
+    systems_.push_back(RegisteredSystem{id, std::move(desc), 0u, false});
     dirty_ = true;
     return id;
 }
@@ -74,7 +74,7 @@ void Scheduler::compile() {
         const Phase phase = static_cast<Phase>(p);
         std::vector<uint32_t> phaseSys;
         for (const auto& sys : systems_) {
-            if (sys.desc.phase == phase) {
+            if (sys.desc.phase == phase && !sys.removed) {
                 phaseSys.push_back(sys.orderId);
             }
         }
@@ -216,12 +216,27 @@ bool Scheduler::systemsConflict(uint32_t sysA, uint32_t sysB) const noexcept {
     return systems_[sysA].desc.access.conflictsWith(systems_[sysB].desc.access);
 }
 
+bool Scheduler::removeSystem(uint32_t orderId) {
+    if (orderId >= systems_.size() || systems_[orderId].removed) {
+        return false;
+    }
+    RegisteredSystem& sys = systems_[orderId];
+    sys.removed = true;
+    sys.desc.callback = {}; // what it captured goes now, with the code that made it
+    sys.desc.access = {};
+    commandBuffers_.forgetTypes(); // and what the buffers know of the types it used
+    ++removedCount_;
+    dirty_ = true;
+    return true;
+}
+
 void Scheduler::clear() {
     systems_.clear();
     for (auto& st : phaseStages_) {
         st.clear();
     }
     commandBuffers_.reset();
+    removedCount_ = 0u;
     dirty_ = true;
 }
 
