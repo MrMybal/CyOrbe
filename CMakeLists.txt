@@ -430,10 +430,15 @@ if(CYORBE_BUILD_TESTS)
     cyorbe_apply_compile_options(CyOrbeShutdownAllocationTests)
     add_test(NAME CyOrbe.ShutdownAllocationRegression COMMAND CyOrbeShutdownAllocationTests)
 
-    add_executable(CyOrbeWorldSafetyTests tests/WorldSafetyRegression.cpp)
+    add_executable(CyOrbeWorldSafetyTests tests/WorldSafetyRegression.cpp tests/WorldSafetySameName.cpp)
     target_link_libraries(CyOrbeWorldSafetyTests PRIVATE CyOrbe::Core)
     cyorbe_apply_compile_options(CyOrbeWorldSafetyTests)
     add_test(NAME CyOrbe.WorldSafetyRegression COMMAND CyOrbeWorldSafetyTests)
+    # What must stop the program: one process each.
+    foreach(_cyorbe_case IN ITEMS B10-add B10-same-size B10-command)
+        add_test(NAME CyOrbe.Panic.${_cyorbe_case}
+            COMMAND CyOrbeWorldSafetyTests --expect-panic ${_cyorbe_case} "two different types")
+    endforeach()
 
     # A tag has no column: With<Tag> runs (the control), Read<Tag> and Write<Tag> must not compile.
     # The two refused variants are left out of the build; their tests build them and pass only
@@ -503,6 +508,8 @@ if(CYORBE_BUILD_TESTS)
         target_link_libraries(CyOrbePersistenceSafetyTests PRIVATE CyOrbe::CyKive)
         cyorbe_apply_compile_options(CyOrbePersistenceSafetyTests)
         add_test(NAME CyOrbe.PersistenceSafetyRegression COMMAND CyOrbePersistenceSafetyTests)
+        add_test(NAME CyOrbe.Panic.B10-codec
+            COMMAND CyOrbePersistenceSafetyTests --expect-panic B10-codec "saved under the same name")
     endif()
 endif()
 

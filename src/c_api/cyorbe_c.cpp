@@ -95,7 +95,11 @@ CyOrbeComponentId cyorbe_component_register(
     if (world == nullptr || name == nullptr || name[0] == '\0') {
         return CYORBE_COMPONENT_NULL;
     }
-    return world->impl.registerDynamicComponent(name, size, alignment).id;
+    const cyorbe::TypeInfo info = cyorbe::TypeInfo::makeDynamic(name, size, alignment);
+    if (!world->impl.registry().accepts(info)) {
+        return CYORBE_COMPONENT_NULL;
+    }
+    return world->impl.registry().registerTypeInfo(info).id;
 }
 
 CyOrbeComponentId cyorbe_component_find(const CyOrbeWorld* world, const char* name) {

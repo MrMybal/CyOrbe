@@ -1,6 +1,7 @@
 // CyOrbe.PersistenceSafetyRegression: saves, sectors, rollback and replication that used to lose
 // data without an error (audit of 2026-12-22). Each case names the finding it covers.
 //   CyOrbePersistenceSafetyTests [case...]   runs the named cases only.
+#include "ExpectPanic.h"
 #include "cyorbe/CyOrbe.h"
 #include "cyorbe/persistence/PrefabAsset.h"
 #include "cyorbe/persistence/Replication.h"
@@ -510,6 +511,20 @@ void testCustomizedInstancesSurviveASave() {
     }
 }
 
+struct OtherLife {
+    int points{0};
+};
+
+// B10: two components saved under one name would be read back as one of them.
+void panicOnTwoCodecsOfOneName() {
+    cyorbe::PersistenceRegistry registry;
+    registry.registerComponent<Life>();
+    registry.registerComponent<Life>({}, {}, true); // the same one again: its options change
+    cyorbe::ComponentCodec codec = *registry.findById(cyorbe::componentIdOf<Life>());
+    codec.componentId = cyorbe::componentIdOf<OtherLife>();
+    registry.registerCodec(std::move(codec));
+}
+
 struct TestCase {
     const char* name;
     void (*run)();
@@ -532,6 +547,9 @@ constexpr TestCase kCases[] = {
 } // namespace
 
 int main(int argc, char** argv) {
+    if (argc == 4 && std::string_view(argv[1]) == "--expect-panic" && std::string_view(argv[2]) == "B10-codec") {
+        return cyorbe_test::expectPanic(panicOnTwoCodecsOfOneName, argv[3]);
+    }
     for (const TestCase& test : kCases) {
         bool selected = argc < 2;
         for (int i = 1; i < argc; ++i) {

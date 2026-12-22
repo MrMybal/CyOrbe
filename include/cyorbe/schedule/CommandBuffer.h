@@ -71,7 +71,7 @@ public:
         using CleanT = std::remove_cvref_t<T>;
         const TypeInfo* info = ensureCachedType<CleanT>();
         if constexpr (std::is_empty_v<CleanT>) {
-            addTagRaw(key, entity, info->id);
+            pushComponentCmd(CommandOp::AddTag, key, entity, DeferredEntity{}, info, nullptr);
         } else {
             void* mem = allocatePayload(sizeof(CleanT), alignof(CleanT));
             std::construct_at(static_cast<CleanT*>(mem), std::forward<Args>(args)...);
@@ -84,7 +84,7 @@ public:
         using CleanT = std::remove_cvref_t<T>;
         const TypeInfo* info = ensureCachedType<CleanT>();
         if constexpr (std::is_empty_v<CleanT>) {
-            addTagRaw(key, entity, info->id);
+            pushComponentCmd(CommandOp::AddTag, key, EntityId::null(), entity, info, nullptr);
         } else {
             void* mem = allocatePayload(sizeof(CleanT), alignof(CleanT));
             std::construct_at(static_cast<CleanT*>(mem), std::forward<Args>(args)...);
@@ -104,7 +104,8 @@ public:
 
     template <typename T>
     void removeComponent(CommandSortKey key, EntityId entity) {
-        removeComponentRaw(key, entity, componentIdOf<std::remove_cvref_t<T>>());
+        pushComponentCmd(CommandOp::RemoveComponent, key, entity, DeferredEntity{},
+                         ensureCachedType<std::remove_cvref_t<T>>(), nullptr);
     }
 
     void addTagRaw(CommandSortKey key, EntityId entity, ComponentId tagId);
@@ -149,7 +150,7 @@ private:
     const TypeInfo* ensureCachedType() {
         constexpr ComponentId id = componentIdOf<T>();
         for (const std::unique_ptr<TypeInfo>& info : cachedTypes_) {
-            if (info->id == id) {
+            if (info->id == id && *info->cppType == typeid(T)) { // two types of one name: see playback
                 return info.get();
             }
         }

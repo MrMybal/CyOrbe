@@ -255,9 +255,7 @@ void CommandBufferSet::playback(World& world) {
                 if (!target.isValid() || !world.isAlive(target) || cmd.typeInfo == nullptr) {
                     break;
                 }
-                if (world.registry().find(cmd.compId) == nullptr) {
-                    world.registry().registerTypeInfo(*cmd.typeInfo);
-                }
+                world.registry().registerTypeInfo(*cmd.typeInfo); // stops when the world has another type there
                 // The buffer owns the value and is done with it. Copied, a type that can be moved
                 // only left its slot without a value.
                 world.addRawMoved(target, cmd.compId, cmd.payload);
@@ -266,13 +264,17 @@ void CommandBufferSet::playback(World& world) {
             case CommandOp::AddTag: {
                 const EntityId target = resolveTarget(cmd);
                 if (target.isValid() && world.isAlive(target)) {
+                    if (cmd.typeInfo != nullptr) {
+                        world.registry().registerTypeInfo(*cmd.typeInfo);
+                    }
                     world.addTagRaw(target, cmd.compId);
                 }
                 break;
             }
             case CommandOp::RemoveComponent: {
                 const EntityId target = resolveTarget(cmd);
-                if (target.isValid() && world.isAlive(target)) {
+                if (target.isValid() && world.isAlive(target) &&
+                    (cmd.typeInfo == nullptr || world.registry().accepts(*cmd.typeInfo))) {
                     world.removeRaw(target, cmd.compId);
                 }
                 break;

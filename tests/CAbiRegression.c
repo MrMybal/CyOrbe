@@ -89,6 +89,10 @@ int main(void) {
     CHECK(vel_id != CYORBE_COMPONENT_NULL);
     CHECK(tag_id != CYORBE_COMPONENT_NULL);
     CHECK(cyorbe_component_find(world, "c_test.Position") == pos_id);
+    CHECK(cyorbe_component_register(world, "c_test.Position", (uint32_t)sizeof(CPosition), 8u) == pos_id);
+    /* A name is that of one component: another size is refused (it returned the id of the first). */
+    CHECK(cyorbe_component_register(world, "c_test.Position", 64u, 8u) == CYORBE_COMPONENT_NULL);
+    CHECK(cyorbe_component_register(world, "c_test.Position", 0u, 1u) == CYORBE_COMPONENT_NULL);
 
     CyOrbeEntityId parent = cyorbe_entity_create(world);
     CyOrbeEntityId child = cyorbe_entity_create(world);

@@ -1,6 +1,8 @@
 // CyOrbe.WorldSafetyRegression: ordinary uses of the world that used to lose or mix data without an
 // error (audit of 2026-12-22). Each case names the finding it covers.
-//   CyOrbeWorldSafetyTests [case...]   runs the named cases only.
+//   CyOrbeWorldSafetyTests [case...]                    runs the named cases only.
+//   CyOrbeWorldSafetyTests --expect-panic <case> <text>  succeeds when the case panics with <text>.
+#include "ExpectPanic.h"
 #include "cyorbe/CyOrbe.h"
 
 #include <cstdint>
@@ -11,6 +13,12 @@
 #include <string>
 #include <string_view>
 #include <vector>
+
+// tests/WorldSafetySameName.cpp
+void addOtherData(cyorbe::World& world, cyorbe::EntityId entity);
+void addOtherTwin(cyorbe::World& world, cyorbe::EntityId entity);
+bool seesOtherData(cyorbe::World& world, cyorbe::EntityId entity);
+void recordOtherData(cyorbe::ThreadCommandBuffer& buffer, cyorbe::EntityId entity);
 
 namespace {
 
@@ -399,6 +407,59 @@ void testCommandsMoveTheirValue() {
     CHECK(world.has<Handle>(e) && *world.get<Handle>(e)->value == 6);
 }
 
+struct Data { // Data{double[8]} in WorldSafetySameName.cpp
+    float value{0.0f};
+};
+
+struct Twin { // as large as the one of WorldSafetySameName.cpp
+    uint64_t number{0};
+};
+
+// B10: a type is not read through the column of another that has its name.
+void testTypesOfTheSameNameAreNotMixed() {
+    cyorbe::World world;
+    const auto e = world.createEntity();
+    world.add<Data>(e, 2.0f);
+    CHECK(!seesOtherData(world, e));
+    CHECK(world.get<Data>(e)->value == 2.0f);
+
+    // Each world has its own types: the other one is fine there.
+    cyorbe::World other;
+    const auto f = other.createEntity();
+    addOtherData(other, f);
+    CHECK(seesOtherData(other, f) && !other.has<Data>(f));
+
+    // The slots for entities that are not alive are one per type.
+    const cyorbe::EntityId gone;
+    CHECK(static_cast<void*>(&world.add<Bar>(gone)) != static_cast<void*>(&world.add<Name>(gone)));
+}
+
+// B10: two types under one name in one world stop the program with a message. Run one by one
+// (--expect-panic), each ends in the handler.
+void panicOnAdd() {
+    cyorbe::World world;
+    std::vector<cyorbe::EntityId> e;
+    for (int i = 0; i < 3; ++i) {
+        e.push_back(world.createEntity());
+        world.add<Data>(e.back(), static_cast<float>(i));
+    }
+    addOtherData(world, e[0]);
+}
+void panicOnSameSize() {
+    cyorbe::World world;
+    const auto e = world.createEntity();
+    world.add<Twin>(e);
+    addOtherTwin(world, e);
+}
+void panicOnCommand() {
+    cyorbe::World world;
+    cyorbe::CommandBufferSet commands(1u);
+    const auto e = world.createEntity();
+    commands.forWorker(0u).addComponent<Data>(cyorbe::CommandSortKey{}, e, 1.0f);
+    recordOtherData(commands.forWorker(0u), e);
+    commands.playback(world);
+}
+
 struct TestCase {
     const char* name;
     void (*run)();
@@ -414,11 +475,26 @@ constexpr TestCase kCases[] = {
     {"B3-replaced", testReactiveSystemSeesAReplacedContent},
     {"B9-copies", testComponentsThatCannotBeCopied},
     {"B9-commands", testCommandsMoveTheirValue},
+    {"B10-names", testTypesOfTheSameNameAreNotMixed},
+};
+
+constexpr TestCase kPanics[] = {
+    {"B10-add", panicOnAdd},
+    {"B10-same-size", panicOnSameSize},
+    {"B10-command", panicOnCommand},
 };
 
 } // namespace
 
 int main(int argc, char** argv) {
+    if (argc == 4 && std::string_view(argv[1]) == "--expect-panic") {
+        for (const TestCase& test : kPanics) {
+            if (std::string_view(argv[2]) == test.name) {
+                return cyorbe_test::expectPanic(test.run, argv[3]);
+            }
+        }
+        return EXIT_FAILURE;
+    }
     for (const TestCase& test : kCases) {
         bool selected = argc < 2;
         for (int i = 1; i < argc; ++i) {

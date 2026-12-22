@@ -370,12 +370,11 @@ private:
     bool wasAlreadyPresent_{false};
 
     /// add<T>() on an entity that is not alive returns a reference to this slot of the world, one
-    /// per C++ type (two types may share a component name, as the versions of a migrated component).
-    template <typename T>
-    static constexpr char kDiscardKey = 0;
+    /// per C++ type. Not by the address of a constant per type: a linker that merges equal constants
+    /// (MSVC /GL with /OPT:ICF) gives one address to several types.
     template <typename T>
     T& discardSlot() {
-        const void* key = &kDiscardKey<T>;
+        const std::type_index key(typeid(T));
         auto it = discardSlots_.find(key);
         if (it == discardSlots_.end()) {
             it = discardSlots_.emplace(key, DiscardSlot(new T{}, [](void* value) { delete static_cast<T*>(value); })).first;
@@ -383,7 +382,7 @@ private:
         return *static_cast<T*>(it->second.get());
     }
     using DiscardSlot = std::unique_ptr<void, void (*)(void*)>;
-    std::unordered_map<const void*, DiscardSlot> discardSlots_;
+    std::unordered_map<std::type_index, DiscardSlot> discardSlots_;
 };
 
 // =============================================================================

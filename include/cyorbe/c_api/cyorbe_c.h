@@ -104,6 +104,7 @@ CYORBE_C_API uint32_t cyorbe_entity_generation(CyOrbeEntityId entity);
  * Dynamic Components & Zero-Byte Tags
  * ============================================================================ */
 
+/* CYORBE_COMPONENT_NULL when the name is already that of a component of another size. */
 CYORBE_C_API CyOrbeComponentId cyorbe_component_register(
     CyOrbeWorld* world,
     const char* name,

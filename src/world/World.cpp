@@ -152,9 +152,7 @@ EntityId World::cloneEntityFrom(const World& srcWorld, EntityId srcEntity, Compo
         if (!srcInfo->canCopy() && !srcInfo->canConstructDefault()) {
             continue; // nothing to put in the slot
         }
-        if (registry_.find(cid) == nullptr) {
-            registry_.registerTypeInfo(*srcInfo);
-        }
+        registry_.registerTypeInfo(*srcInfo); // stops when this world has another type there
         dstIds.push_back(cid);
     }
     if (extraTagOrPair != kInvalidComponentId) {

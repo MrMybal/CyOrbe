@@ -2,6 +2,8 @@
 #include "cyorbe/persistence/WorldSerializer.h"
 #include "cyorbe/persistence/Replication.h"
 
+#include <cysokl/diag/Assert.h>
+
 #include <algorithm>
 #include <string>
 #include <unordered_map>
@@ -289,8 +291,11 @@ PersistenceRegistry::PersistenceRegistry() {
 
 void PersistenceRegistry::registerCodec(ComponentCodec codec) {
     const ComponentId cid = codec.componentId;
-    const std::string name = codec.typeName;
-    nameToId_[name] = cid;
+    const auto [named, isNew] = nameToId_.emplace(codec.typeName, cid);
+    if (!isNew && named->second != cid) {
+        CY_PANIC("CyOrbe: two different components are saved under the same name '%s': one would be read back as "
+                 "the other", codec.typeName.c_str());
+    }
     byId_[cid] = std::move(codec);
 
     // Rebuild canonical sorted codec list (sorted by typeName for deterministic iteration)

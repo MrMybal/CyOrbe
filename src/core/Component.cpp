@@ -1,6 +1,36 @@
 #include "cyorbe/core/Component.h"
 
+#include <cysokl/diag/Assert.h>
+
+#include <algorithm>
+#include <cstring>
+
 namespace cyorbe {
+
+namespace {
+
+[[nodiscard]] bool isSameType(const std::type_info& a, const std::type_info& b) noexcept {
+#if defined(_MSC_VER)
+    return a == b; // compares the decorated names, which tell the anonymous namespaces of two files apart
+#else
+    // Compares addresses: a type seen from two shared libraries may have two. Then its name decides,
+    // but for the types of anonymous namespaces, which are one per source file under one name.
+    return a == b || (std::strcmp(a.name(), b.name()) == 0 && std::strstr(a.name(), "_GLOBAL__N_") == nullptr);
+#endif
+}
+
+// Whether what is written through one can be read through the other.
+[[nodiscard]] bool isSameComponent(const TypeInfo& a, const TypeInfo& b) noexcept {
+    if (a.isTag != b.isTag || a.size != b.size || a.isTriviallyCopyable != b.isTriviallyCopyable) {
+        return false;
+    }
+    if (a.cppType != nullptr && b.cppType != nullptr) {
+        return isSameType(*a.cppType, *b.cppType);
+    }
+    return a.isTag || a.name == b.name; // a tag may have been added by its id, before its name was known
+}
+
+} // namespace
 
 TypeInfo TypeInfo::makeDynamic(std::string_view name, uint32_t size, uint32_t alignment) {
     TypeInfo info{};
@@ -28,10 +58,6 @@ TypeInfo TypeInfo::makeDynamic(std::string_view name, uint32_t size, uint32_t al
 }
 
 const TypeInfo& ComponentRegistry::registerDynamic(std::string_view name, uint32_t size, uint32_t alignment) {
-    const ComponentId id = stableComponentId(name);
-    if (auto it = types_.find(id); it != types_.end()) {
-        return it->second;
-    }
     return registerTypeInfo(TypeInfo::makeDynamic(name, size, alignment));
 }
 
@@ -51,16 +77,43 @@ const TypeInfo& ComponentRegistry::registerPairTag(ComponentId pairId, std::stri
     return it->second;
 }
 
-const TypeInfo& ComponentRegistry::registerTypeInfo(TypeInfo info) {
-    const ComponentId id = info.id;
-    if (auto it = types_.find(id); it != types_.end()) {
-        return it->second;
+const TypeInfo& ComponentRegistry::registerTypeInfo(const TypeInfo& info) {
+    if (auto it = types_.find(info.id); it != types_.end()) {
+        TypeInfo& known = it->second;
+        if (!isSameComponent(known, info)) {
+            CY_PANIC("CyOrbe: two different types are registered as the component '%s' in one world (%u and %u "
+                     "bytes, the second as '%s'): give one of them its own name with "
+                     "cyorbe::ComponentTraits<T>::kCustomName",
+                     known.name.c_str(), known.size, info.size, info.name.c_str());
+        }
+        const uint32_t alignment = std::max(known.alignment, info.alignment);
+        if (known.cppType == nullptr && info.cppType != nullptr) {
+            known = info; // the C++ type knows more: its default value, its hash, its name
+            nameToId_.emplace(info.name, info.id);
+        }
+        known.alignment = alignment;
+        return known;
     }
     if (!info.name.empty()) {
-        nameToId_.emplace(info.name, id);
+        nameToId_.emplace(info.name, info.id);
     }
-    auto [it, inserted] = types_.emplace(id, std::move(info));
-    return it->second;
+    return types_.emplace(info.id, info).first->second;
+}
+
+bool ComponentRegistry::accepts(const TypeInfo& info) const noexcept {
+    const auto it = types_.find(info.id);
+    return it == types_.end() || isSameComponent(it->second, info);
+}
+
+bool ComponentRegistry::isFreeFor(ComponentId id, const std::type_info& type, uint32_t size,
+                                  bool isTriviallyCopyable) const noexcept {
+    const auto it = types_.find(id);
+    if (it == types_.end()) {
+        return true;
+    }
+    const TypeInfo& known = it->second;
+    return known.size == size && known.isTriviallyCopyable == isTriviallyCopyable &&
+           (known.cppType == nullptr || isSameType(*known.cppType, type));
 }
 
 const TypeInfo* ComponentRegistry::find(ComponentId id) const noexcept {

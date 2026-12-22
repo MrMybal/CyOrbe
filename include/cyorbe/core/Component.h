@@ -11,6 +11,7 @@
 #include <string_view>
 #include <type_traits>
 #include <typeindex>
+#include <typeinfo>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -38,7 +39,10 @@ inline constexpr ComponentId kPairComponentBit   = (1ULL << 63);
     return h;
 }
 
-/// Optional specialization point to assign a cross-compiler / cross-version stable name.
+/// Optional specialization point to assign a cross-compiler / cross-version stable name. Two types of
+/// a world never share a name: the second one to be registered stops the program (CY_PANIC). That
+/// happens to types of anonymous namespaces, which the compiler names alike in every source file:
+/// give one of them its own name here.
 template <typename T>
 struct ComponentTraits {
     static constexpr std::string_view kCustomName{};
@@ -123,6 +127,8 @@ struct TypeInfo {
 
     ComponentId id{kInvalidComponentId};
     std::string name{};
+    /// The C++ type, or null when the component was described without one (makeDynamic, tags by id).
+    const std::type_info* cppType{nullptr};
     uint32_t size{0};
     uint32_t alignment{1};
     bool isTag{false};
@@ -145,6 +151,7 @@ struct TypeInfo {
         TypeInfo info{};
         info.id = stableComponentId(finalName);
         info.name = std::string(finalName);
+        info.cppType = &typeid(CleanT);
 
         if constexpr (std::is_empty_v<CleanT>) {
             info.size = 0;
@@ -303,10 +310,9 @@ public:
         if (auto it = typeIndexToId_.find(tid); it != typeIndexToId_.end()) {
             return *find(it->second);
         }
-        TypeInfo info = TypeInfo::make<CleanT>(customName);
-        const ComponentId id = info.id;
-        typeIndexToId_.emplace(tid, id);
-        return registerTypeInfo(std::move(info));
+        const TypeInfo& info = registerTypeInfo(TypeInfo::make<CleanT>(customName));
+        typeIndexToId_.emplace(tid, info.id);
+        return info;
     }
 
     template <typename T>
@@ -314,6 +320,8 @@ public:
         return registerComponent<T>();
     }
 
+    /// The id of T here, whether it is registered yet or not. kInvalidComponentId, which no entity
+    /// has, when its name belongs to another type of this registry.
     template <typename T>
     [[nodiscard]] ComponentId idOf() const noexcept {
         using CleanT = std::remove_cvref_t<T>;
@@ -321,12 +329,21 @@ public:
         if (auto it = typeIndexToId_.find(tid); it != typeIndexToId_.end()) {
             return it->second;
         }
-        return componentIdOf<CleanT>();
+        const ComponentId id = componentIdOf<CleanT>();
+        return isFreeFor(id, typeid(CleanT), std::is_empty_v<CleanT> ? 0u : static_cast<uint32_t>(sizeof(CleanT)),
+                         std::is_empty_v<CleanT> || std::is_trivially_copyable_v<CleanT>)
+                   ? id
+                   : kInvalidComponentId;
     }
 
     const TypeInfo& registerDynamic(std::string_view name, uint32_t size, uint32_t alignment);
     const TypeInfo& registerPairTag(ComponentId pairId, std::string_view debugName = {});
-    const TypeInfo& registerTypeInfo(TypeInfo info);
+    /// The three register functions return what is registered under the id already when it is the same
+    /// component, and stop the program (CY_PANIC) when it is not: another C++ type, or another size.
+    /// Whatever wrote through one would overrun the columns of the other.
+    const TypeInfo& registerTypeInfo(const TypeInfo& info);
+    /// Whether registerTypeInfo takes it, for a caller that has an error to return.
+    [[nodiscard]] bool accepts(const TypeInfo& info) const noexcept;
 
     [[nodiscard]] const TypeInfo* find(ComponentId id) const noexcept;
     [[nodiscard]] const TypeInfo* findByName(std::string_view name) const noexcept;
@@ -335,6 +352,9 @@ public:
     void clear();
 
 private:
+    [[nodiscard]] bool isFreeFor(ComponentId id, const std::type_info& type, uint32_t size,
+                                 bool isTriviallyCopyable) const noexcept;
+
     std::unordered_map<ComponentId, TypeInfo> types_;
     std::unordered_map<std::type_index, ComponentId> typeIndexToId_;
     std::unordered_map<std::string, ComponentId> nameToId_;
