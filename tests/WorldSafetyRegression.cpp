@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -321,6 +322,83 @@ void testReactiveSystemSeesAReplacedContent() {
     CHECK(seen == 1);
 }
 
+// Movable, not copyable.
+struct Holder {
+    std::unique_ptr<int> value;
+};
+
+// Movable, neither copyable nor constructible from nothing: reaches a world through a command only
+// (add<T> needs a value for an entity that is not alive).
+struct Handle {
+    explicit Handle(int v) : value(std::make_unique<int>(v)) {}
+    std::unique_ptr<int> value;
+};
+
+// B9: where a value would be copied and cannot be, the component is default (or absent), never raw memory.
+void testComponentsThatCannotBeCopied() {
+    cyorbe::World world;
+    // Memory that is not zero under the slots to come.
+    {
+        std::vector<cyorbe::EntityId> filler;
+        for (int i = 0; i < 64; ++i) {
+            filler.push_back(world.createEntity());
+            world.add<Name>(filler.back(), Name{longText(i)});
+        }
+        for (const auto e : filler) {
+            world.destroyEntity(e);
+        }
+    }
+    const auto prefab = world.createPrefab();
+    world.add<Bar>(prefab, 3);
+    world.add<Holder>(prefab, std::make_unique<int>(7));
+    cyorbe::CommandBufferSet commands(1u);
+    commands.forWorker(0u).addComponent<Handle>(cyorbe::CommandSortKey{}, prefab, 8);
+    commands.playback(world);
+    CHECK(world.has<Handle>(prefab) && *world.get<Handle>(prefab)->value == 8);
+
+    const auto instance = world.instantiatePrefab(prefab);
+    CHECK(world.get<Bar>(instance)->value == 3);
+    CHECK(world.has<Holder>(instance) && world.get<Holder>(instance)->value == nullptr);
+    CHECK(!world.has<Handle>(instance));
+    world.getMut<Holder>(instance)->value = std::make_unique<int>(70);
+    world.prefabs().clearAllOverrides(instance);
+    world.propagatePrefab(prefab); // cannot give its value: the instance keeps its own
+    CHECK(*world.get<Holder>(instance)->value == 70);
+    CHECK(*world.get<Holder>(prefab)->value == 7 && *world.get<Handle>(prefab)->value == 8);
+
+    cyorbe::World other;
+    const auto clone = other.cloneEntityFrom(world, instance);
+    CHECK(other.get<Bar>(clone)->value == 3);
+    CHECK(other.has<Holder>(clone) && other.get<Holder>(clone)->value == nullptr);
+    const auto prefabClone = other.cloneEntityFrom(world, prefab);
+    CHECK(other.has<Bar>(prefabClone) && !other.has<Handle>(prefabClone));
+
+    // addRaw copies: it refuses, and leaves the entity as it was.
+    const Holder source{std::make_unique<int>(9)};
+    const auto e = world.createEntity();
+    CHECK(world.addRaw(e, cyorbe::componentIdOf<Holder>(), &source) == nullptr);
+    CHECK(!world.has<Holder>(e));
+    CHECK(world.addRaw(e, cyorbe::componentIdOf<Handle>()) == nullptr); // no value to give it
+    CHECK(!world.has<Handle>(e));
+    world.add<Holder>(e, std::make_unique<int>(10));
+    CHECK(world.addRaw(e, cyorbe::componentIdOf<Holder>(), &source) == nullptr);
+    CHECK(*world.get<Holder>(e)->value == 10);
+}
+
+// B9: a deferred command owns its value and moves it into the world.
+void testCommandsMoveTheirValue() {
+    cyorbe::World world;
+    cyorbe::CommandBufferSet commands(1u);
+    const auto e = world.createEntity();
+    auto& buffer = commands.forWorker(0u);
+    buffer.addComponent<Holder>(cyorbe::CommandSortKey{0u, 0u, 0u, 0u}, e, std::make_unique<int>(5));
+    buffer.addComponent<Handle>(cyorbe::CommandSortKey{0u, 0u, 0u, 1u}, e, 6);
+    buffer.setComponent<Holder>(cyorbe::CommandSortKey{0u, 0u, 0u, 2u}, e, Holder{std::make_unique<int>(50)});
+    commands.playback(world);
+    CHECK(world.has<Holder>(e) && world.get<Holder>(e)->value != nullptr && *world.get<Holder>(e)->value == 50);
+    CHECK(world.has<Handle>(e) && *world.get<Handle>(e)->value == 6);
+}
+
 struct TestCase {
     const char* name;
     void (*run)();
@@ -334,6 +412,8 @@ constexpr TestCase kCases[] = {
     {"B2-deferred", testDeferredAndRemoveCallbacksFollowTheComponent},
     {"B3-reactive", testReactiveSystemSeesEveryChangeOnce},
     {"B3-replaced", testReactiveSystemSeesAReplacedContent},
+    {"B9-copies", testComponentsThatCannotBeCopied},
+    {"B9-commands", testCommandsMoveTheirValue},
 };
 
 } // namespace

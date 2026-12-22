@@ -2,6 +2,7 @@
 
 #include "cyorbe/core/Hash.h"
 
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -212,10 +213,21 @@ struct TypeInfo {
     /// Creates a dynamic POD/byte-array TypeInfo for C ABI / scripting registration.
     [[nodiscard]] static TypeInfo makeDynamic(std::string_view name, uint32_t size, uint32_t alignment);
 
+    /// Whether constructDefaultAt / copyConstructAt can make a value. Ask before a slot is reserved: a
+    /// slot left unconstructed is destroyed later all the same.
+    [[nodiscard]] bool canConstructDefault() const noexcept {
+        return isTag || size == 0 || defaultConstruct != nullptr || isTriviallyCopyable;
+    }
+    [[nodiscard]] bool canCopy() const noexcept {
+        return isTag || size == 0 || isTriviallyCopyable || copyConstruct != nullptr;
+    }
+
+    /// Requires canConstructDefault().
     void constructDefaultAt(void* dst) const {
         if (isTag || size == 0) {
             return;
         }
+        assert(canConstructDefault());
         if (defaultConstruct != nullptr) {
             defaultConstruct(dst);
         } else if (isTriviallyCopyable) {
@@ -223,10 +235,12 @@ struct TypeInfo {
         }
     }
 
+    /// Requires canCopy(): a movable type may not be copyable.
     void copyConstructAt(void* dst, const void* src) const {
         if (isTag || size == 0) {
             return;
         }
+        assert(canCopy());
         if (isTriviallyCopyable) {
             std::memcpy(dst, src, size);
         } else if (copyConstruct != nullptr) {

@@ -39,6 +39,14 @@ void PrefabManager::copyComponentFromPrefab(World& world, EntityId prefab, Entit
     if (info->isTag || info->size == 0u) {
         world.addTagRaw(instance, compId);
     } else {
+        if (!info->canCopy()) {
+            // The prefab keeps its value (a handle, a buffer it owns). The instance gets the component
+            // with a default one of its own, once, or goes without when the type has none.
+            if (!world.hasRaw(instance, compId)) {
+                world.addRaw(instance, compId);
+            }
+            return;
+        }
         const void* srcData = world.getRaw(prefab, compId);
         if (srcData != nullptr) {
             world.addRaw(instance, compId, srcData);

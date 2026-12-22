@@ -258,7 +258,9 @@ void CommandBufferSet::playback(World& world) {
                 if (world.registry().find(cmd.compId) == nullptr) {
                     world.registry().registerTypeInfo(*cmd.typeInfo);
                 }
-                world.addRaw(target, cmd.compId, cmd.payload);
+                // The buffer owns the value and is done with it. Copied, a type that can be moved
+                // only left its slot without a value.
+                world.addRawMoved(target, cmd.compId, cmd.payload);
                 break;
             }
             case CommandOp::AddTag: {

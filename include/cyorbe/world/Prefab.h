@@ -38,6 +38,8 @@ public:
     [[nodiscard]] EntityId createPrefab(World& world);
 
     /// Instantiates a Prefab (including any ChildOf prefab hierarchy) into a live entity tree.
+    /// A component that can be moved but not copied has its default value on the instance (it is left
+    /// out when its type has none), and is not changed by propagate().
     [[nodiscard]] EntityId instantiate(World& world, EntityId prefab);
 
     /// Propagates current component values/tags from `prefab` to all live instances for non-overridden components.

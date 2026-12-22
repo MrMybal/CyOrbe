@@ -21,7 +21,7 @@ Every Cyngine library shares one frame: **+X forward, +Y right, +Z up, left-hand
 
 1. **`cyorbe/core/`**:
    - `Entity.h`: 64-bit `EntityId` (`32 idx | 20 gen | 12 flags`) and O(1) `EntityPool`.
-   - `Component.h`: deterministic 64-bit `ComponentId`, `TypeInfo` lifecycle function table (trivial, non-trivial, move-only, dynamic C ABI, zero-byte tags), `ComponentRegistry`.
+   - `Component.h`: deterministic 64-bit `ComponentId`, `TypeInfo` lifecycle function table (trivial, non-trivial, move-only, dynamic C ABI, zero-byte tags; where a value would be copied, an instance or a clone, a move-only component gets its default value), `ComponentRegistry`.
    - `Hash.h`: deterministic FNV-1a + SplitMix64 hashing independent of platform/ABI.
    - `JobSystem.h`: pluggable `IJobSystem` interface with `InlineJobSystem` and `WorkStealingJobSystem`.
    - `Status.h`, `Version.h`: lightweight error handling without mandatory exceptions.

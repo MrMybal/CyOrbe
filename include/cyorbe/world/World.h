@@ -44,6 +44,7 @@ public:
     /// a rollback. Empty like a new one. Null when another entity has taken its place since.
     [[nodiscard]] EntityId restoreEntity(EntityId id);
     /// Fast zero-transition clone of an entity's components & tags from `srcWorld` directly into its target Archetype.
+    /// A component that can be moved but not copied has its default value on the clone, or is left out.
     [[nodiscard]] EntityId cloneEntityFrom(const World& srcWorld, EntityId srcEntity,
                                            ComponentId extraTagOrPair = kInvalidComponentId);
     bool destroyEntity(EntityId entity);
@@ -132,7 +133,12 @@ public:
     // -------------------------------------------------------------------------
     /// `initialData` may point into the world. Returns the component after the observers ran, or
     /// nullptr when there is none (a tag, an entity that is not alive, an observer that removed it).
+    /// The value is copied; without one the component gets its default. A type that can be moved only
+    /// (or has no default) is refused: nullptr, and the entity is left as it was.
     void* addRaw(EntityId entity, ComponentId compId, const void* initialData = nullptr);
+    /// addRaw with a value of the caller's, not in the world, that is moved from. The caller still
+    /// destroys it.
+    void* addRawMoved(EntityId entity, ComponentId compId, void* value);
     bool addTagRaw(EntityId entity, ComponentId tagOrPairId);
     bool removeRaw(EntityId entity, ComponentId compId);
     [[nodiscard]] bool hasRaw(EntityId entity, ComponentId compId) const noexcept;

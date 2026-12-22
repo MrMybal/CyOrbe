@@ -149,6 +149,9 @@ EntityId World::cloneEntityFrom(const World& srcWorld, EntityId srcEntity, Compo
         if (srcInfo == nullptr) {
             continue;
         }
+        if (!srcInfo->canCopy() && !srcInfo->canConstructDefault()) {
+            continue; // nothing to put in the slot
+        }
         if (registry_.find(cid) == nullptr) {
             registry_.registerTypeInfo(*srcInfo);
         }
@@ -175,7 +178,11 @@ EntityId World::cloneEntityFrom(const World& srcWorld, EntityId srcEntity, Compo
         if (dc != UINT32_MAX) {
             const void* srcPtr = srcLoc.archetype->componentPtr(srcLoc.chunkIndex, sc, srcLoc.rowIndex);
             void* dstPtr = dstArch->componentPtr(dstChunk, dc, dstRow);
-            info->copyConstructAt(dstPtr, srcPtr);
+            if (info->canCopy()) {
+                info->copyConstructAt(dstPtr, srcPtr);
+            } else {
+                info->constructDefaultAt(dstPtr);
+            }
             dstArch->markColumnModified(dstChunk, dc, currentTick_);
         }
     }
@@ -403,6 +410,10 @@ void* World::addRaw(EntityId entity, ComponentId compId, const void* initialData
         return nullptr;
     }
 
+    if (initialData != nullptr ? !info->canCopy() : !info->canConstructDefault() && !hasRaw(entity, compId)) {
+        return nullptr; // refused before the entity moves: no slot is left without a value
+    }
+
     void* slot = nullptr;
     bool isNew = false;
     if (initialData != nullptr) {
@@ -427,6 +438,27 @@ void* World::addRaw(EntityId entity, ComponentId compId, const void* initialData
         }
     }
 
+    return notifyComponentMutation(entity, compId, slot, isNew, true);
+}
+
+void* World::addRawMoved(EntityId entity, ComponentId compId, void* value) {
+    const TypeInfo* info = registry_.find(compId);
+    if (info == nullptr || value == nullptr || !entities_.isAlive(entity)) {
+        return nullptr;
+    }
+    if (info->isTag || info->size == 0u) {
+        addTagRaw(entity, compId);
+        return nullptr;
+    }
+    void* slot = prepareAddSlot(entity, *info);
+    if (slot == nullptr) {
+        return nullptr;
+    }
+    const bool isNew = !wasAlreadyPresent_;
+    if (!isNew) {
+        info->destroyAt(slot);
+    }
+    info->moveConstructAt(slot, value);
     return notifyComponentMutation(entity, compId, slot, isNew, true);
 }
 
