@@ -143,10 +143,12 @@ struct TypeInfo {
     RelocateFn relocate{nullptr};
     HashValueFn hashValue{nullptr};
 
+    /// The name comes from ComponentTraits<T>, and from nowhere else: the commands, the scheduler and
+    /// the saves know the type only.
     template <typename T>
-    [[nodiscard]] static TypeInfo make(std::string_view customName = {}) {
+    [[nodiscard]] static TypeInfo make() {
         using CleanT = std::remove_cvref_t<T>;
-        const std::string_view finalName = customName.empty() ? componentNameOf<CleanT>() : customName;
+        constexpr std::string_view finalName = componentNameOf<CleanT>();
 
         TypeInfo info{};
         info.id = stableComponentId(finalName);
@@ -304,13 +306,13 @@ public:
     ComponentRegistry() = default;
 
     template <typename T>
-    const TypeInfo& registerComponent(std::string_view customName = {}) {
+    const TypeInfo& registerComponent() {
         using CleanT = std::remove_cvref_t<T>;
         const std::type_index tid(typeid(CleanT));
         if (auto it = typeIndexToId_.find(tid); it != typeIndexToId_.end()) {
             return *find(it->second);
         }
-        const TypeInfo& info = registerTypeInfo(TypeInfo::make<CleanT>(customName));
+        const TypeInfo& info = registerTypeInfo(TypeInfo::make<CleanT>());
         typeIndexToId_.emplace(tid, info.id);
         return info;
     }

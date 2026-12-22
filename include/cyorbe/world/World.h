@@ -63,8 +63,8 @@ public:
     // Component registration
     // -------------------------------------------------------------------------
     template <typename T>
-    const TypeInfo& registerComponent(std::string_view customName = {}) {
-        return registry_.registerComponent<T>(customName);
+    const TypeInfo& registerComponent() {
+        return registry_.registerComponent<T>();
     }
 
     const TypeInfo& registerDynamicComponent(std::string_view name, uint32_t size, uint32_t alignment) {

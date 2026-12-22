@@ -434,6 +434,34 @@ void testTypesOfTheSameNameAreNotMixed() {
     CHECK(static_cast<void*>(&world.add<Bar>(gone)) != static_cast<void*>(&world.add<Name>(gone)));
 }
 
+// B11: a type has one name, whatever it is registered by. A name given to registerComponent<T> was used
+// by the world and not by the commands, the scheduler and the saves, which know the type only.
+template <typename T, typename Registry>
+void registerUnder(Registry& registry, std::string_view name) {
+    if constexpr (requires { registry.template registerComponent<T>(name); }) {
+        registry.template registerComponent<T>(name);
+    } else {
+        registry.template registerComponent<T>();
+    }
+}
+void testATypeHasOneName() {
+    cyorbe::World world;
+    registerUnder<Bar>(world, "game.Bar");
+    registerUnder<Health>(world.registry(), "game.Health");
+    CHECK(world.registry().idOf<Bar>() == cyorbe::componentIdOf<Bar>());
+    CHECK(world.registry().idOf<Health>() == cyorbe::componentIdOf<Health>());
+
+    const auto e = world.createEntity();
+    world.add<Bar>(e, 1);
+    world.add<Health>(e, 1);
+    cyorbe::CommandBufferSet commands(1u);
+    commands.forWorker(0u).setComponent<Bar>(cyorbe::CommandSortKey{0u, 0u, 0u, 0u}, e, Bar{2});
+    commands.forWorker(0u).removeComponent<Health>(cyorbe::CommandSortKey{0u, 0u, 0u, 1u}, e);
+    commands.playback(world);
+    CHECK(world.get<Bar>(e)->value == 2);
+    CHECK(!world.has<Health>(e));
+}
+
 // B10: two types under one name in one world stop the program with a message. Run one by one
 // (--expect-panic), each ends in the handler.
 void panicOnAdd() {
@@ -476,6 +504,7 @@ constexpr TestCase kCases[] = {
     {"B9-copies", testComponentsThatCannotBeCopied},
     {"B9-commands", testCommandsMoveTheirValue},
     {"B10-names", testTypesOfTheSameNameAreNotMixed},
+    {"B11-name", testATypeHasOneName},
 };
 
 constexpr TestCase kPanics[] = {

@@ -60,9 +60,9 @@ private:
 } // namespace
 
 World::World() {
-    registry_.registerComponent<PrefabTag>("cyorbe.PrefabTag");
-    registry_.registerComponent<LocalTransform>("cyorbe.LocalTransform");
-    registry_.registerComponent<WorldTransform>("cyorbe.WorldTransform");
+    registry_.registerComponent<PrefabTag>();
+    registry_.registerComponent<LocalTransform>();
+    registry_.registerComponent<WorldTransform>();
     contentId_ = nextContentId();
     emptyArchetype_ = getOrCreateArchetype(ArchetypeSignature{});
 }
