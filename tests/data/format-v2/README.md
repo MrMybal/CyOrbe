@@ -43,11 +43,11 @@ CyOrbe 0.3.2 — CySokl 0.3.1 (`a2a6c2d`), CySkalyr 0.12.0 (`a1414a4`), CyKive 0
 the same bytes too, on the same configurations (MSVC `debug`, `release`, `asan`, `shared`, `trace`;
 Clang 23.1.7 in Cyngine's four tiers on Windows and Linux). The references were not re-recorded.
 
-CyOrbe 0.4.0 — CySokl 0.4.0 (`19bd887`), CySkalyr 0.12.1 (`87ec6dd`), CyKive 0.5.0 (`e0543b7`) — gives
+CyOrbe 0.4.0 — CySokl 0.4.0 (`13c1011`), CySkalyr 0.12.1 (`87ec6dd`), CyKive 0.5.0 (`e0543b7`) — gives
 the same bytes too (MSVC `debug`, `release`, `asan`, `shared`, `trace`; Clang 23.1.7 in Cyngine's four
 tiers on Windows and Linux, with and without the trace). The references were not re-recorded.
 
-CyOrbe 0.5.0 — CySokl 0.5.0 (`065c09a`), CySkalyr 0.12.1 (`b4b8621`), CyKive 0.6.0 (`1074dc8`) — gives
+CyOrbe 0.5.0 — CySokl 0.5.0 (`b883034`), CySkalyr 0.12.1 (`b4b8621`), CyKive 0.6.0 (`f704258`) — gives
 the same bytes for `world.cykive`, `world.json` and `prefab.cykive`. The three delta-coded files are now
 compared with `../format-0.5`; those here are read back as data of 0.2 to 0.4. The references were not
 re-recorded.

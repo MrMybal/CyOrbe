@@ -90,7 +90,7 @@ it); the minimum versions are those commits' versions.
 
 | Library | Version required | Revision validated | Needed by |
 |---|---|---|---|
-| CySokl | 0.5.0 (`find_package(CySokl 0.5.0)`) | `065c09afa37f254c3397ad8aa190e997698d2719` (0.5.0) | Core |
+| CySokl | 0.5.0 (`find_package(CySokl 0.5.0)`) | `b88303472da2a3a6e86ddce0ceeb528a15d5553a` (0.5.0) | Core |
 | CySkalyr | 0.12.1 (`find_package(CySkalyr 0.12.1)`) | `b4b8621e21ef0fc85f94156796307039491a6b0b` (0.12.1) | Core |
 | CyKive | 0.6.0 with `CYKIVE_WITH_CYSKALYR=ON` (`find_package(CyKive 0.6.0)`) | `e0543b77a3b23e460168c22264fe17bc267e7062` (0.5.0) | CyOrbe::CyKive |
 | CyInsightLib | 0.1.1 (`find_package(CyInsightLib 0.1.1)`) | `bc844721f2c1be0d037cc506be4f7d0d921329a4` (tag `v0.1.1`) | only when `CYORBE_TRACE_ENABLED` is 1, as one shared runtime for the process |

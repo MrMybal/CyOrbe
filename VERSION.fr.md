@@ -6,7 +6,7 @@ La version est définie dans `include/cyorbe/core/Version.h`, `src/core/Version.
 
 ## 0.5.0 — corrections de l'audit du 2026-12-22 ; CySokl 0.5.0, CyKive 0.6.0
 
-Construite et validée contre le dernier commit de chaque dépendance : **CySokl 0.5.0** (`065c09a`), **CySkalyr 0.12.1** (`b4b8621`), **CyKive 0.6.0** (`1074dc8`). `find_package` et le paquet installé demandent maintenant eux-mêmes CySokl 0.5.0 (CySkalyr 0.12.1 ne demande que la 0.4.0), et CyKive 0.6.0.
+Construite et validée contre le dernier commit de chaque dépendance : **CySokl 0.5.0** (`b883034`), **CySkalyr 0.12.1** (`b4b8621`), **CyKive 0.6.0** (`f704258`). `find_package` et le paquet installé demandent maintenant eux-mêmes CySokl 0.5.0 (CySkalyr 0.12.1 ne demande que la 0.4.0), et CyKive 0.6.0.
 
 **Octets qui changent** avec CyKive 0.6.0 : le correctif de prefab et les paquets de réplication (autre en-tête de delta ; les surcharges portent des valeurs absolues, une instance garde donc sa valeur sur un prefab qui a changé depuis). Les correctifs enregistrés par CyOrbe 0.2 à 0.4 se lisent toujours. Les documents de monde, leur JSON et les prefabs gardent les octets de `tests/data/format-v2`, qui n'a pas été réenregistré ; les trois références codées en delta sont maintenant dans `tests/data/format-0.5`.
 
@@ -43,7 +43,7 @@ Construite et validée contre le dernier commit de chaque dépendance : **CySokl
 
 ## 0.4.0 — huit défauts trouvés par Cyngine ; CySokl 0.4.0, CySkalyr 0.12.1
 
-Construite et validée contre le dernier commit de chaque dépendance : **CySokl 0.4.0** (`19bd887`), **CySkalyr 0.12.1** (`87ec6dd`), **CyKive 0.5.0** (`e0543b7`) et, pour le suivi optionnel, **CyInsightLib 0.1.1** (`bc84472`, étiquette `v0.1.1`). Les octets des six formats de `tests/data/format-v2` ne changent pas (les références n'ont pas été réenregistrées).
+Construite et validée contre le dernier commit de chaque dépendance : **CySokl 0.4.0** (`13c1011`), **CySkalyr 0.12.1** (`87ec6dd`), **CyKive 0.5.0** (`e0543b7`) et, pour le suivi optionnel, **CyInsightLib 0.1.1** (`bc84472`, étiquette `v0.1.1`). Les octets des six formats de `tests/data/format-v2` ne changent pas (les références n'ont pas été réenregistrées).
 
 ### Corrections (signalées par Cyngine, deuxième envoi du 2026-12-13)
 

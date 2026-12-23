@@ -1,6 +1,6 @@
 # CyOrbe Validation & Benchmarks
 
-Results of CyOrbe **0.5.0**, validated against the latest commit of each dependency: CySokl 0.5.0 (`065c09a`), CySkalyr 0.12.1 (`b4b8621`), CyKive 0.6.0 (`1074dc8`) and, for the trace, CyInsightLib 0.1.1 (`bc84472`, tag `v0.1.1`, built from a local source: nothing was downloaded). World documents, their JSON and prefab assets have the bytes of 0.2.x (`tests/data/format-v2`, not re-recorded); prefab patches and replication packets have those of `tests/data/format-0.5`. The benchmark figures below were measured with 0.2.0 (CySkalyr 0.8.0, CyKive 0.3.0) and were not measured again. The figures of 0.1.0 are kept in the git history of this file.
+Results of CyOrbe **0.5.0**, validated against the latest commit of each dependency: CySokl 0.5.0 (`b883034`), CySkalyr 0.12.1 (`b4b8621`), CyKive 0.6.0 (`f704258`) and, for the trace, CyInsightLib 0.1.1 (`bc84472`, tag `v0.1.1`, built from a local source: nothing was downloaded). World documents, their JSON and prefab assets have the bytes of 0.2.x (`tests/data/format-v2`, not re-recorded); prefab patches and replication packets have those of `tests/data/format-0.5`. The benchmark figures below were measured with 0.2.0 (CySkalyr 0.8.0, CyKive 0.3.0) and were not measured again. The figures of 0.1.0 are kept in the git history of this file.
 
 ## 1. Automated Validation Matrix
 

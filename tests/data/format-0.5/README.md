@@ -20,5 +20,5 @@ asset hold no delta: their references are still those of `format-v2`.
 
 ## Provenance
 
-Recorded on 2026-12-22, Windows x64 (MSVC, `release`), with CyKive 0.6.0 (`1074dc8`), CySkalyr 0.12.1
-(`b4b8621`) and CySokl 0.5.0 (`065c09a`).
+Recorded on 2026-12-22, Windows x64 (MSVC, `release`), with CyKive 0.6.0 (`f704258`), CySkalyr 0.12.1
+(`b4b8621`) and CySokl 0.5.0 (`b883034`).
